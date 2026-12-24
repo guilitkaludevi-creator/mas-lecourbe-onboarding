@@ -1,0 +1,166 @@
+/* Mobile-native platform baseline (follows mobile-native & apple-design hard rules) */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  font-family: var(--font-sans);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Inputs must be >= 16px so iOS Safari never auto-zooms on focus */
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: 16px;
+  color: inherit;
+}
+
+/* Remove 300ms delay and prevent long-press text selection ONLY on controls */
+button,
+a,
+[role="button"],
+.tab,
+.chip,
+.drag-handle {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Instant tactile press feedback on pointer-down (all input types) */
+.pressable,
+button:not(:disabled) {
+  transition: transform 120ms var(--ease-press), background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out), opacity 120ms var(--ease-out);
+}
+
+.pressable:active,
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.nav-item:active,
+.tab-btn:active,
+.chip:active,
+.role-card:active,
+.case-card:active,
+.quick-card:active,
+.task-status-btn:active {
+  transform: scale(0.97);
+}
+
+/* Gate ALL hover styles behind capability query so touch never gets sticky hover */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    filter: brightness(1.04);
+    transform: translateY(-1px);
+  }
+  .icon-btn:hover:not(:disabled) {
+    background: var(--glass-surface-strong);
+  }
+  .nav-item:hover {
+    background: var(--glass-chip);
+  }
+  .role-card:hover,
+  .case-card:hover,
+  .quick-card:hover {
+    transform: translateY(-2px);
+    background: var(--glass-surface-strong);
+  }
+  .chip:hover {
+    background: var(--glass-surface-strong);
+  }
+  .task-row:hover {
+    background: var(--glass-surface-strong);
+  }
+}
+
+/* Horizontal pill/chip strips keep vertical browser panning */
+.scroll-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* Inner scrollable areas never chain overscroll to the page */
+.sheet-scroll,
+.sidebar-scroll,
+.main-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Respect accessibility & user preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 120ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-panel,
+  .glass-chrome,
+  .glass-sheet,
+  .bottom-dock,
+  .sidebar {
+    background: var(--glass-elevated) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-panel,
+  .glass-chrome,
+  .glass-sheet,
+  .bottom-dock,
+  .sidebar {
+    border-color: var(--text-tertiary) !important;
+  }
+}

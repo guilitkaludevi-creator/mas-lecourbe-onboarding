@@ -1,0 +1,20 @@
+{
+  "name": "MAS Accueil — Boîte à outils d'intégration",
+  "short_name": "MAS Accueil",
+  "description": "Boîte à outils d'intégration des nouveaux professionnels et suivi cadre — MAS Centre Lecourbe.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#eef4fb",
+  "background_color": "#eef4fb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

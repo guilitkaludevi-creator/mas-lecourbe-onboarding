@@ -1,0 +1,451 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — MAS Accueil Lecourbe Onboarding App
+// ===============================================================
+//
+// Collection: users/{userId}  (CONTAINS PII: email, displayName, photoURL)
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, == userId) - Auth UID of the user
+//   - displayName: string (required, 1..80 chars) - Display name
+//   - email: string (required, immutable, valid email, <= 254 chars) - Email address
+//   - photoURL: string (optional, http(s) URL, <= 500 chars) - Avatar URL
+//   - accessRole: string enum ['nouvel_arrivant', 'intervenant', 'cadre', 'admin'] (required)
+//   - intervenantDepartment: string enum ['', 'RH', 'DSI', 'CADRE', 'LOGISTIQUE', 'ADMIN', 'QUALITE'] (required)
+//   - jobRoleId: string (required, 1..64 chars) - Selected job role guide ID
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Collection: user_progress/{userId}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, == userId)
+//   - jobRoleId: string (required, 1..64 chars)
+//   - checkedItems: list (required, <= 200 items; non-empty first element string <= 100 chars)
+//   - notes: string (optional, <= 1000 chars)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Collection: onboarding_cases/{caseId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - fullName: string (required, 1..100 chars)
+//   - jobRoleId: string (required, 1..64 chars)
+//   - jobRoleTitle: string (required, 1..120 chars)
+//   - unit: string enum ['MAS Unité 1', 'MAS Unité 2', 'MAS Unité 3', 'Accueil de Jour', 'MDRA (Répit)', 'ATA (Appartements)', 'Transversal / Direction'] (required)
+//   - contractType: string enum ['CDI', 'CDD', 'Alternant', 'Stagiaire', 'Vacataire'] (required)
+//   - startDate: string (required, YYYY-MM-DD format)
+//   - tutorName: string (required, 0..100 chars)
+//   - managerName: string (required, 0..100 chars)
+//   - managerUid: string (required, 1..128 chars, == request.auth.uid on create)
+//   - status: string enum ['planned', 'active', 'completed', 'archived'] (required)
+//   - notes: string (required, 0..1000 chars)
+//   - totalTasks: int (required, 0..500)
+//   - doneTasks: int (required, 0..500, doneTasks + blockedTasks <= totalTasks)
+//   - blockedTasks: int (required, 0..500, doneTasks + blockedTasks <= totalTasks)
+//   - createdByUid: string (required, immutable, 1..128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Subcollection: onboarding_cases/{caseId}/tasks/{taskId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - caseId: string (required, immutable, == caseId)
+//   - title: string (required, 1..160 chars)
+//   - description: string (required, 0..600 chars)
+//   - stakeholder: string enum ['RH', 'DSI', 'CADRE', 'LOGISTIQUE', 'ADMIN', 'QUALITE'] (required)
+//   - milestone: string enum ['J-15', 'J-7', 'J-1', 'J0', 'J+7', 'J+30', 'J+60'] (required)
+//   - dueDate: string (required, YYYY-MM-DD format)
+//   - status: string enum ['todo', 'in_progress', 'blocked', 'done'] (required)
+//   - priority: string enum ['normale', 'haute'] (required)
+//   - note: string (required, 0..600 chars)
+//   - sortOrder: int (required, 0..1000)
+//   - updatedByUid: string (required, 1..128 chars, == request.auth.uid on write)
+//   - updatedAt: timestamp (required, == request.time on write)
+//   - completedByUid: string (optional, 1..128 chars, == request.auth.uid when changed)
+//   - completedAt: timestamp (optional, == request.time when changed)
+//
+// Collection: mas_contacts/{contactId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - roleTitle: string (required, 1..120 chars)
+//   - department: string enum ['Direction', 'Soins', 'RH & Admin', 'Logistique', 'Urgence / Astreinte', 'Support SI'] (required)
+//   - phone: string (required, 0..40 chars)
+//   - email: string (required, 0..120 chars; allows placeholder text such as "À renseigner")
+//   - availability: string (required, 0..80 chars)
+//   - location: string (required, 0..100 chars)
+//   - sortOrder: int (required, 0..1000)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Queries Aligned:
+//   - users: orderBy('displayName', 'asc') -> admin read
+//   - onboarding_cases: orderBy('startDate', 'asc') -> staff read
+//   - onboarding_cases/{caseId}/tasks: orderBy('sortOrder', 'asc') -> staff read (parent case must exist)
+//   - mas_contacts: orderBy('sortOrder', 'asc') -> authenticated read
+//
+// Note (prototype): Case counters (totalTasks, doneTasks, blockedTasks) are
+// recalculated client-side after task writes; for hardened production scale,
+// consider enforcing them via Cloud Functions triggers or aggregate count() queries.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'guilit.kaludevi@gmail.com';
+    }
+
+    function userDocExists() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (userDocExists() && getUserData().accessRole == 'admin');
+    }
+
+    function isCadreOrAdmin() {
+      return isBootstrapAdmin()
+        || (userDocExists() && getUserData().accessRole in ['cadre', 'admin']);
+    }
+
+    function isIntervenant() {
+      return userDocExists() && getUserData().accessRole == 'intervenant';
+    }
+
+    function isStaff() {
+      return isBootstrapAdmin()
+        || (userDocExists() && getUserData().accessRole in ['intervenant', 'cadre', 'admin']);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validates YYYY-MM-DD format only (not calendar validity such as Feb 31).
+    function isValidShortDate(dateStr) {
+      return dateStr is string
+        && dateStr.size() == 10
+        && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidStakeholder(key) {
+      return key in ['RH', 'DSI', 'CADRE', 'LOGISTIQUE', 'ADMIN', 'QUALITE'];
+    }
+
+    function parentCaseExists(caseId) {
+      return exists(/databases/$(database)/documents/onboarding_cases/$(caseId));
+    }
+
+    function parentCaseExistsAfter(caseId) {
+      return existsAfter(/databases/$(database)/documents/onboarding_cases/$(caseId));
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data, userId) {
+      return hasRequiredFields([
+          'uid', 'displayName', 'email', 'accessRole',
+          'intervenantDepartment', 'jobRoleId', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'uid', 'displayName', 'email', 'photoURL', 'accessRole',
+          'intervenantDepartment', 'jobRoleId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isBoundedString(data.displayName, 1, 80)
+        && isValidEmail(data.email)
+        && (!('photoURL' in data) || isValidUrl(data.photoURL))
+        && data.accessRole in ['nouvel_arrivant', 'intervenant', 'cadre', 'admin']
+        && (data.intervenantDepartment == '' || isValidStakeholder(data.intervenantDepartment))
+        && isBoundedString(data.jobRoleId, 1, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProgress(data, userId) {
+      return hasRequiredFields(['uid', 'jobRoleId', 'checkedItems', 'updatedAt'])
+        && hasOnlyAllowedFields(['uid', 'jobRoleId', 'checkedItems', 'notes', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && isBoundedString(data.jobRoleId, 1, 64)
+        && isValidList(data.checkedItems, 200)
+        && (data.checkedItems.size() == 0
+          || (data.checkedItems[0] is string && data.checkedItems[0].size() <= 100))
+        && (!('notes' in data) || isBoundedString(data.notes, 0, 1000))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOnboardingCase(data) {
+      return hasRequiredFields([
+          'fullName', 'jobRoleId', 'jobRoleTitle', 'unit', 'contractType',
+          'startDate', 'tutorName', 'managerName', 'managerUid', 'status',
+          'notes', 'totalTasks', 'doneTasks', 'blockedTasks',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'fullName', 'jobRoleId', 'jobRoleTitle', 'unit', 'contractType',
+          'startDate', 'tutorName', 'managerName', 'managerUid', 'status',
+          'notes', 'totalTasks', 'doneTasks', 'blockedTasks',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.fullName, 1, 100)
+        && isBoundedString(data.jobRoleId, 1, 64)
+        && isBoundedString(data.jobRoleTitle, 1, 120)
+        && data.unit in [
+          'MAS Unité 1', 'MAS Unité 2', 'MAS Unité 3',
+          'Accueil de Jour', 'MDRA (Répit)', 'ATA (Appartements)',
+          'Transversal / Direction'
+        ]
+        && data.contractType in ['CDI', 'CDD', 'Alternant', 'Stagiaire', 'Vacataire']
+        && isValidShortDate(data.startDate)
+        && isBoundedString(data.tutorName, 0, 100)
+        && isBoundedString(data.managerName, 0, 100)
+        && isBoundedString(data.managerUid, 1, 128)
+        && data.status in ['planned', 'active', 'completed', 'archived']
+        && isBoundedString(data.notes, 0, 1000)
+        && data.totalTasks is int && data.totalTasks >= 0 && data.totalTasks <= 500
+        && data.doneTasks is int && data.doneTasks >= 0 && data.doneTasks <= 500
+        && data.blockedTasks is int && data.blockedTasks >= 0 && data.blockedTasks <= 500
+        && (data.doneTasks + data.blockedTasks) <= data.totalTasks
+        && isBoundedString(data.createdByUid, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, pathCaseId) {
+      return hasRequiredFields([
+          'caseId', 'title', 'description', 'stakeholder', 'milestone',
+          'dueDate', 'status', 'priority', 'note', 'sortOrder',
+          'updatedByUid', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'caseId', 'title', 'description', 'stakeholder', 'milestone',
+          'dueDate', 'status', 'priority', 'note', 'sortOrder',
+          'updatedByUid', 'updatedAt', 'completedByUid', 'completedAt'
+        ])
+        && data.caseId is string
+        && data.caseId == pathCaseId
+        && isBoundedString(data.title, 1, 160)
+        && isBoundedString(data.description, 0, 600)
+        && isValidStakeholder(data.stakeholder)
+        && data.milestone in ['J-15', 'J-7', 'J-1', 'J0', 'J+7', 'J+30', 'J+60']
+        && isValidShortDate(data.dueDate)
+        && data.status in ['todo', 'in_progress', 'blocked', 'done']
+        && data.priority in ['normale', 'haute']
+        && isBoundedString(data.note, 0, 600)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && isBoundedString(data.updatedByUid, 1, 128)
+        && data.updatedAt is timestamp
+        && (!('completedByUid' in data) || isBoundedString(data.completedByUid, 1, 128))
+        && (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
+    function isValidContact(data) {
+      return hasRequiredFields([
+          'roleTitle', 'department', 'phone', 'email',
+          'availability', 'location', 'sortOrder', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'roleTitle', 'department', 'phone', 'email',
+          'availability', 'location', 'sortOrder', 'updatedAt'
+        ])
+        && isBoundedString(data.roleTitle, 1, 120)
+        && data.department in [
+          'Direction', 'Soins', 'RH & Admin',
+          'Logistique', 'Urgence / Astreinte', 'Support SI'
+        ]
+        && isBoundedString(data.phone, 0, 40)
+        && isBoundedString(data.email, 0, 120)
+        && isBoundedString(data.availability, 0, 80)
+        && isBoundedString(data.location, 0, 100)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles (CONTAINS PII — never blanket readable by all authenticated users)
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.resource.data.email.lower() == request.auth.token.email.lower()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.accessRole == 'nouvel_arrivant'
+            && request.resource.data.intervenantDepartment == '')
+          || (isBootstrapAdmin() && request.resource.data.accessRole == 'admin')
+        );
+
+      allow update: if isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.updatedAt == request.time
+        && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt'])
+        && (
+          (isOwner(userId)
+            && areImmutableFieldsUnchanged(['accessRole', 'intervenantDepartment'])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['jobRoleId', 'updatedAt', 'displayName', 'photoURL']))
+          || (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['accessRole', 'intervenantDepartment', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 2. Personal onboarding checklist progress (strictly owner-only)
+    match /user_progress/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && isValidUserProgress(request.resource.data, userId)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidUserProgress(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isOwner(userId);
+    }
+
+    // 3. Collaborative onboarding cases
+    match /onboarding_cases/{caseId} {
+      allow read: if isStaff();
+
+      allow create: if isCadreOrAdmin()
+        && isValidOnboardingCase(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.managerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidOnboardingCase(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdByUid', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          isCadreOrAdmin()
+          || (isIntervenant()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['totalTasks', 'doneTasks', 'blockedTasks', 'updatedAt']))
+        );
+
+      allow delete: if isCadreOrAdmin();
+
+      // 4. Tasks subcollection scoped to its parent onboarding case
+      match /tasks/{taskId} {
+        allow read: if isStaff() && parentCaseExists(caseId);
+
+        // Uses existsAfter so atomic writeBatch creation of case + tasks succeeds
+        allow create: if isCadreOrAdmin()
+          && parentCaseExistsAfter(caseId)
+          && isValidTask(request.resource.data, caseId)
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (!('completedByUid' in request.resource.data)
+            || request.resource.data.completedByUid == request.auth.uid)
+          && (!('completedAt' in request.resource.data)
+            || request.resource.data.completedAt == request.time);
+
+        allow update: if parentCaseExists(caseId)
+          && isValidTask(request.resource.data, caseId)
+          && areImmutableFieldsUnchanged(['caseId'])
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['completedByUid'])
+            || request.resource.data.completedByUid == request.auth.uid)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['completedAt'])
+            || request.resource.data.completedAt == request.time)
+          && (
+            isCadreOrAdmin()
+            || (isIntervenant()
+              && getUserData().intervenantDepartment != ''
+              && getUserData().intervenantDepartment == resource.data.stakeholder
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'note', 'updatedByUid', 'updatedAt', 'completedByUid', 'completedAt']))
+          );
+
+        allow delete: if isCadreOrAdmin() && parentCaseExists(caseId);
+      }
+    }
+
+    // 5. Internal functional contacts (authenticated members only)
+    match /mas_contacts/{contactId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isCadreOrAdmin()
+        && isValidContact(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isCadreOrAdmin()
+        && isValidContact(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isCadreOrAdmin();
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
