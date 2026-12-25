@@ -1,4 +1,4 @@
-/* Mobile-native platform baseline (follows mobile-native & apple-design hard rules) */
+/* Mobile-native platform baseline (mobile-native & apple-design hard rules) */
 
 *,
 *::before,
@@ -25,6 +25,7 @@ body {
   line-height: 1.48;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 /* Inputs must be >= 16px so iOS Safari never auto-zooms on focus */
@@ -66,8 +67,12 @@ button:disabled {
 /* Instant tactile press feedback on pointer-down (all input types) */
 .pressable,
 button:not(:disabled) {
-  transition: transform 120ms var(--ease-press), background-color 140ms var(--ease-out),
-    border-color 140ms var(--ease-out), opacity 120ms var(--ease-out);
+  transition:
+    transform 120ms var(--ease-press),
+    background-color 220ms var(--ease-apple),
+    border-color 220ms var(--ease-apple),
+    box-shadow 240ms var(--ease-apple),
+    opacity 180ms var(--ease-apple);
 }
 
 .pressable:active,
@@ -81,18 +86,19 @@ button:not(:disabled) {
 .quick-card:active,
 .task-status-btn:active {
   transform: scale(0.97);
+  transition: transform 120ms ease-out;
 }
 
 /* Gate ALL hover styles behind capability query so touch never gets sticky hover */
 @media (hover: hover) and (pointer: fine) {
   .btn:hover:not(:disabled) {
-    filter: brightness(1.04);
+    filter: brightness(1.045);
     transform: translateY(-1px);
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--glass-surface-strong);
   }
-  .nav-item:hover {
+  .nav-item:hover:not(.is-active) {
     background: var(--glass-chip);
   }
   .role-card:hover,
@@ -100,12 +106,23 @@ button:not(:disabled) {
   .quick-card:hover {
     transform: translateY(-2px);
     background: var(--glass-surface-strong);
+    box-shadow: var(--glass-specular), var(--glass-shadow-lg);
   }
-  .chip:hover {
+  .kpi-card:hover {
+    transform: translateY(-1px);
+  }
+  .chip:hover:not(.is-active) {
     background: var(--glass-surface-strong);
   }
   .task-row:hover {
     background: var(--glass-surface-strong);
+  }
+  .spotlight-result:hover {
+    background: var(--glass-surface-strong);
+  }
+  .topbar-search-desktop:hover {
+    background: var(--glass-surface-strong);
+    border-color: var(--glass-border);
   }
 }
 
@@ -131,32 +148,97 @@ button:not(:disabled) {
   -webkit-overflow-scrolling: touch;
 }
 
+.table-wrap {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Compositor-friendly fluid staggered card reveal (never blocks clicks) */
+@keyframes liquidReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.reveal-stagger > * {
+  animation: liquidReveal 460ms var(--ease-apple) both;
+}
+.reveal-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.reveal-stagger > *:nth-child(2) { animation-delay: 50ms; }
+.reveal-stagger > *:nth-child(3) { animation-delay: 100ms; }
+.reveal-stagger > *:nth-child(4) { animation-delay: 150ms; }
+.reveal-stagger > *:nth-child(5) { animation-delay: 200ms; }
+.reveal-stagger > *:nth-child(6) { animation-delay: 250ms; }
+
 /* Respect accessibility & user preferences */
 @media (prefers-reduced-motion: reduce) {
+  @keyframes liquidReveal {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .reveal-stagger > * {
+    animation-duration: 200ms !important;
+    animation-delay: 0ms !important;
+  }
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 120ms !important;
     scroll-behavior: auto !important;
+    transition-duration: 200ms !important;
+    transition-property: opacity, color, background-color, border-color !important;
+  }
+  .pressable:active,
+  .btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled),
+  .nav-item:active,
+  .tab-btn:active,
+  .chip:active,
+  .role-card:active,
+  .case-card:active,
+  .quick-card:active,
+  .task-status-btn:active {
+    transform: none !important;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .glass-panel,
+  .glass-strong,
   .glass-chrome,
   .glass-sheet,
   .bottom-dock,
-  .sidebar {
+  .sidebar,
+  .topbar,
+  .topbar-search-desktop,
+  .toast,
+  .kpi-card,
+  .sheet-backdrop {
     background: var(--glass-elevated) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+  }
+  .kpi-card::before {
+    display: none !important;
+  }
+  .sheet-backdrop {
+    background: rgba(15, 23, 42, 0.65) !important;
   }
 }
 
 @media (prefers-contrast: more) {
   .glass-panel,
+  .glass-strong,
   .glass-chrome,
   .glass-sheet,
   .bottom-dock,

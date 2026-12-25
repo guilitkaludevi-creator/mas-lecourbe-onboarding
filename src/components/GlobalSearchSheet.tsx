@@ -92,22 +92,21 @@ export function GlobalSearchSheet({
   return (
     <GlassSheet open={open} onClose={onClose} title="Recherche rapide" eyebrow="MAS Accueil">
       <div className="stack">
-        <div style={{ position: "relative" }}>
+        <div className="spotlight-input-wrap">
           <Search
             size={18}
             style={{
               position: "absolute",
-              left: 14,
+              left: 15,
               top: "50%",
               transform: "translateY(-50%)",
-              color: "var(--text-tertiary)",
+              color: "var(--accent)",
               pointerEvents: "none",
             }}
           />
           <input
             type="search"
-            className="input"
-            style={{ paddingLeft: 42 }}
+            className="input spotlight-search-input"
             placeholder="Ex : IDE, infirmerie 155, NetVie, Ageval, FEI, ASR…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -129,7 +128,7 @@ export function GlobalSearchSheet({
               <button
                 key={r.id}
                 type="button"
-                className="checklist-item pressable"
+                className="checklist-item spotlight-result pressable"
                 onClick={() => {
                   onOpenRole(r.id);
                   onClose();
@@ -152,7 +151,7 @@ export function GlobalSearchSheet({
               <button
                 key={c.id}
                 type="button"
-                className="checklist-item pressable"
+                className="checklist-item spotlight-result pressable"
                 onClick={() => {
                   onOpenCase(c.id);
                   onClose();
@@ -177,7 +176,7 @@ export function GlobalSearchSheet({
               <button
                 key={`${rm.floorLabel}-${rm.code}`}
                 type="button"
-                className="checklist-item pressable"
+                className="checklist-item spotlight-result pressable"
                 onClick={() => {
                   onNavigate("outils");
                   onClose();
@@ -205,7 +204,7 @@ export function GlobalSearchSheet({
               <button
                 key={s.id}
                 type="button"
-                className="checklist-item pressable"
+                className="checklist-item spotlight-result pressable"
                 onClick={() => {
                   onNavigate("outils");
                   onClose();
@@ -228,7 +227,7 @@ export function GlobalSearchSheet({
               <button
                 key={m.id}
                 type="button"
-                className="checklist-item pressable"
+                className="checklist-item spotlight-result pressable"
                 onClick={() => {
                   onNavigate("outils");
                   onClose();

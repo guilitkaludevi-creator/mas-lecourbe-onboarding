@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { motion } from "motion/react";
 import {
   Briefcase,
   ClipboardCheck,
@@ -75,6 +76,14 @@ export function AppShell({
                   onClick={() => onSelectTab(item.id)}
                   aria-current={active ? "page" : undefined}
                 >
+                  {active && (
+                    <motion.span
+                      layoutId="sidebar-active-pill"
+                      className="nav-item-pill"
+                      aria-hidden="true"
+                      transition={{ type: "spring", stiffness: 320, damping: 32 }}
+                    />
+                  )}
                   <Icon size={19} strokeWidth={active ? 2.3 : 1.9} />
                   <span>{item.label}</span>
                 </button>
@@ -169,6 +178,14 @@ export function AppShell({
                 onClick={() => onSelectTab(item.id)}
                 aria-current={active ? "page" : undefined}
               >
+                {active && (
+                  <motion.span
+                    layoutId="dock-active-pill"
+                    className="tab-btn-pill"
+                    aria-hidden="true"
+                    transition={{ type: "spring", stiffness: 320, damping: 32 }}
+                  />
+                )}
                 <Icon size={20} strokeWidth={active ? 2.3 : 1.8} />
                 <span>{item.short}</span>
               </button>

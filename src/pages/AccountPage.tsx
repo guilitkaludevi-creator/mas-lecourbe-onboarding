@@ -265,7 +265,7 @@ export function AccountPage({
                     <div className="row-wrap">
                       <select
                         className="select"
-                        style={{ width: "auto", padding: "7px 10px", fontSize: 13.5 }}
+                        style={{ width: "auto", padding: "7px 10px" }}
                         value={u.accessRole}
                         onChange={(e) =>
                           void onUpdateUserRole(
@@ -285,7 +285,7 @@ export function AccountPage({
                       {u.accessRole === "intervenant" && (
                         <select
                           className="select"
-                          style={{ width: "auto", padding: "7px 10px", fontSize: 13.5 }}
+                          style={{ width: "auto", padding: "7px 10px" }}
                           value={u.intervenantDepartment || "RH"}
                           onChange={(e) =>
                             void onUpdateUserRole(

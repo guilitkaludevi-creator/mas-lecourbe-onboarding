@@ -113,26 +113,28 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Quick KPIs */}
-      <section className="kpi-grid">
-        <div className="glass-panel kpi-card">
+      {/* Quick KPIs — Bento Glass (Admin V45 inspired) */}
+      <section className="kpi-grid reveal-stagger">
+        <div className="glass-panel kpi-card kpi-accent-blue">
           <div className="kpi-label">Fiches métiers</div>
           <div className="kpi-value">{JOB_ROLES.length}</div>
           <div className="muted small mt-1">Soins, éduc., rééduc., support</div>
         </div>
-        <div className="glass-panel kpi-card">
+        <div className="glass-panel kpi-card kpi-accent-teal">
           <div className="kpi-label">Places Pôle Adulte</div>
           <div className="kpi-value">77</div>
           <div className="muted small mt-1">46+2+11+14+4 places</div>
         </div>
-        <div className="glass-panel kpi-card">
+        <div className="glass-panel kpi-card kpi-accent-indigo">
           <div className="kpi-label">Arrivées suivies</div>
           <div className="kpi-value">{activeCases.length}</div>
-          <div className="muted small mt-1">Progression globale {globalPct}%</div>
+          <div className="muted small mt-1 tabular-nums">Progression globale {globalPct}%</div>
         </div>
-        <div className="glass-panel kpi-card">
+        <div
+          className={`glass-panel kpi-card ${blockedTasks > 0 ? "kpi-accent-red" : "kpi-accent-green"}`}
+        >
           <div className="kpi-label">Points bloqués</div>
-          <div className="kpi-value" style={{ color: blockedTasks > 0 ? "#dc2626" : "#10b981" }}>
+          <div className="kpi-value" style={{ color: blockedTasks > 0 ? "#dc2626" : "#059669" }}>
             {blockedTasks}
           </div>
           <div className="muted small mt-1">{blockedTasks > 0 ? "À débloquer" : "Tout est fluide"}</div>
@@ -142,7 +144,7 @@ export function HomePage({
       {/* Quick Access */}
       <section>
         <h2 className="section-title">Accès rapide</h2>
-        <div className="cards-grid cols-3">
+        <div className="cards-grid cols-3 reveal-stagger">
           <button
             type="button"
             className="glass-panel quick-card pressable"

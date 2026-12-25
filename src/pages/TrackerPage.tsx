@@ -110,32 +110,36 @@ export function TrackerPage({
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="kpi-grid">
-        <div className="glass-panel kpi-card">
+      {/* KPI Cards — Bento Glass (Admin V45 inspired) */}
+      <div className="kpi-grid reveal-stagger">
+        <div className="glass-panel kpi-card kpi-accent-indigo">
           <div className="kpi-label">Arrivées actives</div>
           <div className="kpi-value">{activeCases.length}</div>
           <div className="muted small mt-1">Dossiers en cours</div>
         </div>
-        <div className="glass-panel kpi-card">
+        <div className="glass-panel kpi-card kpi-accent-blue">
           <div className="kpi-label">Avancement global</div>
           <div className="kpi-value" style={{ color: "var(--accent-strong)" }}>
             {globalPct}%
           </div>
-          <div className="muted small mt-1">
+          <div className="muted small mt-1 tabular-nums">
             {doneTasks} / {totalTasks} tâches
           </div>
         </div>
-        <div className="glass-panel kpi-card">
+        <div
+          className={`glass-panel kpi-card ${overdueTasks > 0 ? "kpi-accent-amber" : "kpi-accent-green"}`}
+        >
           <div className="kpi-label">En retard</div>
-          <div className="kpi-value" style={{ color: overdueTasks > 0 ? "#d97706" : "#10b981" }}>
+          <div className="kpi-value" style={{ color: overdueTasks > 0 ? "#d97706" : "#059669" }}>
             {overdueTasks}
           </div>
           <div className="muted small mt-1">Échéance dépassée</div>
         </div>
-        <div className="glass-panel kpi-card">
+        <div
+          className={`glass-panel kpi-card ${blockedTasks > 0 ? "kpi-accent-red" : "kpi-accent-green"}`}
+        >
           <div className="kpi-label">Bloquées</div>
-          <div className="kpi-value" style={{ color: blockedTasks > 0 ? "#dc2626" : "#10b981" }}>
+          <div className="kpi-value" style={{ color: blockedTasks > 0 ? "#dc2626" : "#059669" }}>
             {blockedTasks}
           </div>
           <div className="muted small mt-1">Action requise</div>
@@ -161,7 +165,7 @@ export function TrackerPage({
       </div>
 
       {viewMode === "cases" && (
-        <div className="cards-grid">
+        <div className="cards-grid reveal-stagger">
           {activeCases.length === 0 ? (
             <div className="glass-panel" style={{ padding: 28, textAlign: "center", gridColumn: "1 / -1" }}>
               <Users size={28} style={{ color: "var(--text-tertiary)", marginBottom: 8 }} />

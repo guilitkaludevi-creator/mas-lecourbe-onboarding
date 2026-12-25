@@ -1,4 +1,4 @@
-const CACHE_NAME = "mas-accueil-static-v1";
+const CACHE_NAME = "mas-accueil-static-v2";
 const STATIC_ASSETS = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

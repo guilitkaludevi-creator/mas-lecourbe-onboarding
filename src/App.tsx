@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import type { User } from "firebase/auth";
 import { AppShell } from "./components/AppShell";
 import { GlobalSearchSheet } from "./components/GlobalSearchSheet";
@@ -118,6 +118,10 @@ export default function App() {
   // Apply theme attribute & dynamic theme-color meta
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    const hex = theme === "dark" ? "#060b16" : "#eaf1fa";
+    document.querySelectorAll('meta[name="theme-color"]').forEach((el) => {
+      el.setAttribute("content", hex);
+    });
     try {
       localStorage.setItem(LOCAL_THEME_KEY, theme);
     } catch {
@@ -431,6 +435,7 @@ export default function App() {
   const openCase = cases.find((c) => c.id === openCaseId) || null;
 
   return (
+    <MotionConfig reducedMotion="user">
     <AppShell
       activeTab={activeTab}
       onSelectTab={setActiveTab}
@@ -443,10 +448,16 @@ export default function App() {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ type: "spring", bounce: 0, duration: 0.28 }}
+          initial={{ opacity: 0, y: 10, scale: 0.988, filter: "blur(4px)" }}
+          animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+          exit={{
+            opacity: 0,
+            y: -6,
+            scale: 0.992,
+            filter: "blur(3px)",
+            transition: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
+          }}
+          transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
         >
           {activeTab === "accueil" && (
             <HomePage
@@ -555,15 +566,23 @@ export default function App() {
             className="toast"
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            transition={{ type: "spring", bounce: 0, duration: 0.25 }}
+            initial={{ opacity: 0, x: "-50%", y: 16, scale: 0.96, filter: "blur(4px)" }}
+            animate={{ opacity: 1, x: "-50%", y: 0, scale: 1, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              x: "-50%",
+              y: 10,
+              scale: 0.96,
+              filter: "blur(3px)",
+              transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+            }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           >
             {toast}
           </motion.div>
         )}
       </AnimatePresence>
     </AppShell>
+    </MotionConfig>
   );
 }
