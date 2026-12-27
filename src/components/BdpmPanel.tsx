@@ -212,7 +212,10 @@ export function BdpmPanel() {
         <a href={BDPM_LICENSE_INFO.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>
           {BDPM_LICENSE_INFO.name} ↗
         </a>{" "}
-        — Données officielles non altérées.
+        — Données officielles non altérées.{" "}
+        <strong>
+          Outil d&apos;information documentaire — Ne constitue ni un LAP, ni un LAD, ni un dispositif médical.
+        </strong>
       </div>
     </section>
   );
