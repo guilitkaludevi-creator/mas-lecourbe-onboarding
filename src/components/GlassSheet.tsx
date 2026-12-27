@@ -96,11 +96,11 @@ export function GlassSheet({
               isMobile
                 ? { y: "100%", transition: { duration: 0.26, ease: [0.32, 0.72, 0, 1] } }
                 : {
-                    opacity: 0,
-                    scale: 0.965,
-                    y: 10,
-                    transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
-                  }
+                  opacity: 0,
+                  scale: 0.965,
+                  y: 10,
+                  transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+                }
             }
             transition={
               isMobile

@@ -12,6 +12,7 @@ import { DocumentPreviewSheet } from "./components/DocumentPreviewSheet";
 import { HomePage } from "./pages/HomePage";
 import { RolesPage } from "./pages/RolesPage";
 import { ToolkitPage } from "./pages/ToolkitPage";
+import { BdpmPanel } from "./components/BdpmPanel";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { TrackerPage } from "./pages/TrackerPage";
 import { AccountPage } from "./pages/AccountPage";
@@ -566,6 +567,8 @@ export default function App() {
           {activeTab === "outils" && (
             <ToolkitPage contacts={contacts} isLiveSync={Boolean(authUser)} />
           )}
+
+          {activeTab === "bdpm" && <BdpmPanel />}
 
           {activeTab === "documents" && (
             <DocumentsPage

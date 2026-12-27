@@ -35,7 +35,7 @@ export type MasUnit =
   | "ATA (Appartements)"
   | "Transversal / Direction";
 
-export type NavTab = "accueil" | "metiers" | "outils" | "documents" | "suivi" | "compte";
+export type NavTab = "accueil" | "metiers" | "outils" | "bdpm" | "documents" | "suivi" | "compte";
 
 export type DocCategory =
   | "Livret d'accueil"
