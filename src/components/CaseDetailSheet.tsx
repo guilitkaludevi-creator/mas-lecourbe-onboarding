@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { AlertCircle, Plus, Trash2 } from "lucide-react";
 import { GlassSheet } from "./GlassSheet";
 import { ProgressRing } from "./ProgressRing";
+import { InfoTip } from "./InfoTip";
 import { STAKEHOLDERS, STAKEHOLDER_MAP, addDaysISO, MILESTONE_OFFSETS } from "../data/onboardingTemplates";
 import type {
   MilestoneKey,
@@ -323,23 +324,25 @@ export function CaseDetailSheet({
                       )}
                     </div>
                     <strong style={{ fontSize: 15, display: "block" }}>{task.title}</strong>
-                    <span className="muted small">{task.description}</span>
                   </div>
-                  {canManage && (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label="Supprimer cette tâche"
-                      style={{ width: 32, height: 32 }}
-                      onClick={() => {
-                        if (window.confirm(`Supprimer « ${task.title} » ?`)) {
-                          void onDeleteTask(onboardingCase.id, task.id);
-                        }
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    <InfoTip title={task.title} description={task.description} />
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Supprimer cette tâche"
+                        style={{ width: 28, height: 28 }}
+                        onClick={() => {
+                          if (window.confirm(`Supprimer « ${task.title} » ?`)) {
+                            void onDeleteTask(onboardingCase.id, task.id);
+                          }
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* 1-tap Status Switcher */}

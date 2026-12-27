@@ -1,41 +1,53 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { User } from "firebase/auth";
 import { AppShell } from "./components/AppShell";
 import { GlobalSearchSheet } from "./components/GlobalSearchSheet";
 import { RoleDetailSheet } from "./components/RoleDetailSheet";
 import { NewArrivalSheet } from "./components/NewArrivalSheet";
 import { CaseDetailSheet } from "./components/CaseDetailSheet";
+import { AddDocumentSheet } from "./components/AddDocumentSheet";
+import { DocumentPreviewSheet } from "./components/DocumentPreviewSheet";
 import { HomePage } from "./pages/HomePage";
 import { RolesPage } from "./pages/RolesPage";
 import { ToolkitPage } from "./pages/ToolkitPage";
+import { DocumentsPage } from "./pages/DocumentsPage";
 import { TrackerPage } from "./pages/TrackerPage";
 import { AccountPage } from "./pages/AccountPage";
 import { JOB_ROLES } from "./data/roles";
+import { DEFAULT_DOCUMENTS } from "./data/defaultDocuments";
 import { buildDemoData, buildTasksForArrival } from "./data/onboardingTemplates";
 import { ensureUserProfile, subscribeToAuth } from "./services/authService";
 import {
   addCustomTask,
+  createDocument,
   createOnboardingCaseWithTasks,
+  deleteDocument,
   deleteOnboardingCaseWithTasks,
   deleteTask,
+  fetchDocumentFileDataUrl,
   saveUserProgress,
   seedDefaultContactsIfEmpty,
+  seedDefaultDocumentsIfEmpty,
   seedDemoCasesIfEmpty,
   subscribeAllUsers,
   subscribeCaseTasks,
   subscribeContacts,
+  subscribeDocuments,
   subscribeOnboardingCases,
   subscribeUserProfile,
   subscribeUserProgress,
+  updateDocument,
   updateOwnJobRole,
   updateTaskStatusAndNote,
   updateUserAccessRole,
   type CreateCaseInput,
+  type CreateDocumentInput,
 } from "./services/firestoreService";
 import type {
   AccessRole,
   MasContact,
+  MasDocument,
   MilestoneKey,
   NavTab,
   OnboardingCase,
@@ -89,6 +101,21 @@ export default function App() {
   // Contacts state
   const [contacts, setContacts] = useState<MasContact[]>([]);
 
+  // Documents state (demo + live)
+  const [demoDocs, setDemoDocs] = useState<MasDocument[]>(() =>
+    DEFAULT_DOCUMENTS.map((d, i) => ({
+      ...d,
+      id: `demo-doc-${i + 1}`,
+      createdByUid: "demo",
+    }))
+  );
+  const [demoDocFiles, setDemoDocFiles] = useState<Record<string, string>>({});
+  const [liveDocs, setLiveDocs] = useState<MasDocument[]>([]);
+  const [addDocOpen, setAddDocOpen] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<MasDocument | null>(null);
+  const [previewFileDataUrl, setPreviewFileDataUrl] = useState<string | null>(null);
+  const [loadingPreviewFile, setLoadingPreviewFile] = useState(false);
+
   // Demo state (used when signed out)
   const initialDemo = useMemo(() => buildDemoData(), []);
   const [demoCases, setDemoCases] = useState<OnboardingCase[]>(initialDemo.cases);
@@ -115,13 +142,9 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3000);
   };
 
-  // Apply theme attribute & dynamic theme-color meta
+  // Apply theme attribute
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    const hex = theme === "dark" ? "#060b16" : "#eaf1fa";
-    document.querySelectorAll('meta[name="theme-color"]').forEach((el) => {
-      el.setAttribute("content", hex);
-    });
     try {
       localStorage.setItem(LOCAL_THEME_KEY, theme);
     } catch {
@@ -150,6 +173,7 @@ export default function App() {
         setAllUsers([]);
         setLiveCases([]);
         setLiveTasksByCase({});
+        setLiveDocs([]);
         setContacts([]);
         return;
       }
@@ -160,7 +184,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Profile, progress, and contacts subscriptions when authenticated
+  // Profile, progress, contacts, and documents subscriptions when authenticated
   useEffect(() => {
     if (!authUser) return;
     const unsubProfile = subscribeUserProfile(authUser.uid, (profile) => {
@@ -175,10 +199,12 @@ export default function App() {
       }
     });
     const unsubContacts = subscribeContacts(setContacts);
+    const unsubDocs = subscribeDocuments(setLiveDocs);
     return () => {
       unsubProfile();
       unsubProgress();
       unsubContacts();
+      unsubDocs();
     };
   }, [authUser]);
 
@@ -224,12 +250,16 @@ export default function App() {
     return subscribeAllUsers(setAllUsers);
   }, [authUser, isAdmin]);
 
-  // Decide data source: live Firestore for authenticated staff, demo preview otherwise
+  // Decide data source: live Firestore for authenticated staff/users, demo preview otherwise
   const useLiveTracker = Boolean(authUser && isStaff);
+  const useLiveDocs = Boolean(authUser);
   const cases = useLiveTracker ? liveCases : demoCases;
   const tasksByCase = useLiveTracker ? liveTasksByCase : demoTasksByCase;
+  const documents = useLiveDocs ? liveDocs : demoDocs;
 
   const canCreateCase = useLiveTracker ? isCadreOrAdmin : true;
+  const canManageDocs = useLiveDocs ? isCadreOrAdmin : true;
+
   const canUpdateTask = (task: OnboardingTask): boolean => {
     if (!useLiveTracker) return true;
     if (isCadreOrAdmin) return true;
@@ -273,6 +303,70 @@ export default function App() {
     });
   };
 
+  // Document handlers
+  const handleCreateDoc = async (input: CreateDocumentInput, fileDataUrl?: string) => {
+    if (useLiveDocs && authUser) {
+      await createDocument(input, authUser.uid, fileDataUrl);
+      showToast("Document publié dans Firestore.");
+      return;
+    }
+    const localId = `demo-doc-${Date.now()}`;
+    setDemoDocs((prev) => [
+      { ...input, id: localId, createdByUid: "demo" },
+      ...prev,
+    ]);
+    if (fileDataUrl) {
+      setDemoDocFiles((prev) => ({ ...prev, [localId]: fileDataUrl }));
+    }
+    showToast("Document ajouté en aperçu local.");
+  };
+
+  const handleOpenDoc = (docItem: MasDocument) => {
+    setPreviewDoc(docItem);
+    setPreviewFileDataUrl(null);
+    if (docItem.kind === "file") {
+      if (useLiveDocs) {
+        setLoadingPreviewFile(true);
+        void fetchDocumentFileDataUrl(docItem.id)
+          .then((url) => setPreviewFileDataUrl(url))
+          .catch(() => showToast("Impossible de charger ce fichier."))
+          .finally(() => setLoadingPreviewFile(false));
+      } else {
+        setPreviewFileDataUrl(demoDocFiles[docItem.id] || null);
+      }
+    }
+  };
+
+  const handleToggleDocPin = async (docItem: MasDocument) => {
+    if (useLiveDocs) {
+      await updateDocument(docItem.id, { pinned: !docItem.pinned });
+      showToast(docItem.pinned ? "Document désépinglé." : "Document épinglé.");
+      return;
+    }
+    setDemoDocs((prev) =>
+      prev.map((d) => (d.id === docItem.id ? { ...d, pinned: !d.pinned } : d))
+    );
+  };
+
+  const handleDeleteDoc = async (docItem: MasDocument) => {
+    if (useLiveDocs) {
+      await deleteDocument(docItem.id, docItem.kind === "file");
+      showToast("Document supprimé.");
+      return;
+    }
+    setDemoDocs((prev) => prev.filter((d) => d.id !== docItem.id));
+    showToast("Document retiré (aperçu).");
+  };
+
+  const handleSeedDocs = async () => {
+    if (!authUser) return;
+    const count = await seedDefaultDocumentsIfEmpty(
+      authUser.uid,
+      userProfile?.displayName || "Direction MAS"
+    );
+    showToast(count > 0 ? `${count} documents modèles ajoutés.` : "Des documents existent déjà.");
+  };
+
   const handleCreateCase = async (input: CreateCaseInput) => {
     const generated = buildTasksForArrival(input.jobRoleId, input.contractType, input.startDate);
     if (useLiveTracker && authUser) {
@@ -283,7 +377,6 @@ export default function App() {
       return;
     }
 
-    // Local demo creation
     const caseId = `demo-${Date.now()}`;
     const mappedTasks: OnboardingTask[] = generated.map((t, idx) => ({
       ...t,
@@ -326,7 +419,6 @@ export default function App() {
       return;
     }
 
-    // Local demo update
     setDemoTasksByCase((prev) => {
       const updated = (prev[caseId] || []).map((t) =>
         t.id === taskId ? { ...t, ...patch } : t
@@ -435,7 +527,6 @@ export default function App() {
   const openCase = cases.find((c) => c.id === openCaseId) || null;
 
   return (
-    <MotionConfig reducedMotion="user">
     <AppShell
       activeTab={activeTab}
       onSelectTab={setActiveTab}
@@ -448,16 +539,10 @@ export default function App() {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab}
-          initial={{ opacity: 0, y: 10, scale: 0.988, filter: "blur(4px)" }}
-          animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-          exit={{
-            opacity: 0,
-            y: -6,
-            scale: 0.992,
-            filter: "blur(3px)",
-            transition: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
-          }}
-          transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ type: "spring", bounce: 0, duration: 0.28 }}
         >
           {activeTab === "accueil" && (
             <HomePage
@@ -479,6 +564,20 @@ export default function App() {
 
           {activeTab === "outils" && (
             <ToolkitPage contacts={contacts} isLiveSync={Boolean(authUser)} />
+          )}
+
+          {activeTab === "documents" && (
+            <DocumentsPage
+              documents={documents}
+              selectedRoleId={selectedRoleId}
+              isLiveSync={useLiveDocs}
+              canManage={canManageDocs}
+              onOpenAdd={() => setAddDocOpen(true)}
+              onOpenDoc={handleOpenDoc}
+              onTogglePin={handleToggleDocPin}
+              onDeleteDoc={handleDeleteDoc}
+              onSeedDocs={handleSeedDocs}
+            />
           )}
 
           {activeTab === "suivi" && (
@@ -509,6 +608,7 @@ export default function App() {
               onUpdateUserRole={handleUpdateUserRole}
               onSeedContacts={handleSeedContacts}
               onSeedDemoCases={handleSeedDemoCases}
+              onSeedDocuments={handleSeedDocs}
               showToast={showToast}
             />
           )}
@@ -520,10 +620,15 @@ export default function App() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         cases={cases}
+        documents={documents}
         onOpenRole={(id) => setOpenRoleId(id)}
         onOpenCase={(id) => {
           setActiveTab("suivi");
           setOpenCaseId(id);
+        }}
+        onOpenDoc={(docItem) => {
+          setActiveTab("documents");
+          handleOpenDoc(docItem);
         }}
         onNavigate={setActiveTab}
       />
@@ -559,6 +664,23 @@ export default function App() {
         onClose={() => setOpenCaseId(null)}
       />
 
+      <AddDocumentSheet
+        open={addDocOpen}
+        onClose={() => setAddDocOpen(false)}
+        creatorName={userProfile?.displayName || "Direction MAS"}
+        onSubmit={handleCreateDoc}
+      />
+
+      <DocumentPreviewSheet
+        docItem={previewDoc}
+        fileDataUrl={previewFileDataUrl}
+        loadingFile={loadingPreviewFile}
+        onClose={() => {
+          setPreviewDoc(null);
+          setPreviewFileDataUrl(null);
+        }}
+      />
+
       {/* Toast */}
       <AnimatePresence>
         {toast && (
@@ -566,23 +688,15 @@ export default function App() {
             className="toast"
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, x: "-50%", y: 16, scale: 0.96, filter: "blur(4px)" }}
-            animate={{ opacity: 1, x: "-50%", y: 0, scale: 1, filter: "blur(0px)" }}
-            exit={{
-              opacity: 0,
-              x: "-50%",
-              y: 10,
-              scale: 0.96,
-              filter: "blur(3px)",
-              transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
-            }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ type: "spring", bounce: 0, duration: 0.25 }}
           >
             {toast}
           </motion.div>
         )}
       </AnimatePresence>
     </AppShell>
-    </MotionConfig>
   );
 }

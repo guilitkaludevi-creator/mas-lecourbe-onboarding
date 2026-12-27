@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Database, LogOut, Shield, Smartphone, UserPlus, Users } from "lucide-react";
+import { InfoTip } from "../components/InfoTip";
 import { JOB_ROLES } from "../data/roles";
 import { STAKEHOLDERS } from "../data/onboardingTemplates";
 import {
@@ -18,6 +19,7 @@ interface AccountPageProps {
   onUpdateUserRole: (uid: string, accessRole: AccessRole, dept: StakeholderKey | "") => Promise<void>;
   onSeedContacts: () => Promise<void>;
   onSeedDemoCases: () => Promise<void>;
+  onSeedDocuments: () => Promise<void>;
   showToast: (msg: string) => void;
 }
 
@@ -36,6 +38,7 @@ export function AccountPage({
   onUpdateUserRole,
   onSeedContacts,
   onSeedDemoCases,
+  onSeedDocuments,
   showToast,
 }: AccountPageProps) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -78,32 +81,30 @@ export function AccountPage({
   };
 
   return (
-    <div className="stack" style={{ gap: 20 }}>
+    <div className="stack" style={{ gap: 18 }}>
       <div>
-        <span className="eyebrow">Authentification & Paramètres</span>
-        <h1 className="page-title">Mon compte</h1>
-        <p className="page-subtitle">
-          Connectez-vous pour sauvegarder votre checklist sur tous vos appareils et collaborer en
-          temps réel sur le suivi des arrivées.
-        </p>
+        <span className="eyebrow">Compte &amp; Administration</span>
+        <div className="title-row">
+          <h1 className="page-title">Mon compte</h1>
+          <InfoTip
+            title="Synchronisation & installation"
+            description="Connectez-vous pour synchroniser votre checklist, accéder à l'annuaire interne et collaborer sur les arrivées."
+            bullets={[
+              "iPhone (Safari) : Partager → « Sur l'écran d'accueil ».",
+              "Android (Chrome) : Menu ⋮ → « Installer l'application ».",
+            ]}
+          />
+        </div>
       </div>
 
       {!userProfile ? (
-        <div className="glass-strong" style={{ padding: 22, maxWidth: 520 }}>
+        <div className="glass-strong" style={{ padding: 22, maxWidth: 500 }}>
           <div className="segmented" style={{ marginBottom: 16 }}>
-            <button
-              type="button"
-              className={authMode === "signin" ? "is-active" : ""}
-              onClick={() => setAuthMode("signin")}
-            >
-              Se connecter
+            <button type="button" className={authMode === "signin" ? "is-active" : ""} onClick={() => setAuthMode("signin")}>
+              Connexion
             </button>
-            <button
-              type="button"
-              className={authMode === "signup" ? "is-active" : ""}
-              onClick={() => setAuthMode("signup")}
-            >
-              Créer un compte
+            <button type="button" className={authMode === "signup" ? "is-active" : ""} onClick={() => setAuthMode("signup")}>
+              Inscription
             </button>
           </div>
 
@@ -165,17 +166,17 @@ export function AccountPage({
           </form>
         </div>
       ) : (
-        <div className="glass-strong" style={{ padding: 22 }}>
+        <div className="glass-strong" style={{ padding: 20 }}>
           <div className="row-between" style={{ flexWrap: "wrap", gap: 12 }}>
             <div>
-              <strong style={{ fontSize: 20, display: "block" }}>{userProfile.displayName}</strong>
+              <strong style={{ fontSize: 19, display: "block" }}>{userProfile.displayName}</strong>
               <span className="muted small">{userProfile.email}</span>
               <div className="row-wrap mt-2">
                 <span className="badge badge-soft">
                   <Shield size={12} /> {ACCESS_LABELS[userProfile.accessRole]}
                 </span>
                 {userProfile.intervenantDepartment && (
-                  <span className="badge badge-soft">Service : {userProfile.intervenantDepartment}</span>
+                  <span className="badge badge-soft">{userProfile.intervenantDepartment}</span>
                 )}
               </div>
             </div>
@@ -184,13 +185,12 @@ export function AccountPage({
               className="btn btn-glass btn-sm"
               onClick={() => void signOutUser().then(() => showToast("Déconnecté."))}
             >
-              <LogOut size={16} />
-              Se déconnecter
+              <LogOut size={15} /> Déconnexion
             </button>
           </div>
 
           <div className="field mt-3" style={{ maxWidth: 420 }}>
-            <label htmlFor="acc-job">Mon poste par défaut dans la boîte à outils</label>
+            <label htmlFor="acc-job">Mon poste par défaut</label>
             <select
               id="acc-job"
               className="select"
@@ -207,40 +207,36 @@ export function AccountPage({
         </div>
       )}
 
-      {/* Admin Console */}
       {userProfile?.accessRole === "admin" && (
         <section className="stack">
-          <div className="glass-panel" style={{ padding: 20 }}>
-            <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-              <Database size={18} style={{ color: "var(--accent)" }} />
-              <strong style={{ fontSize: 16 }}>Initialisation Firestore (Administration)</strong>
+          <div className="glass-panel" style={{ padding: 18 }}>
+            <div className="compact-card-head" style={{ marginBottom: 12 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <Database size={17} style={{ color: "var(--accent)" }} />
+                <strong style={{ fontSize: 15.5 }}>Initialisation Firestore</strong>
+              </div>
+              <InfoTip
+                title="Données de démarrage"
+                description="Chaque bouton n'ajoute des éléments que si la collection correspondante est vide (aucun doublon)."
+              />
             </div>
-            <p className="muted small" style={{ marginTop: 0 }}>
-              Initialisez l'annuaire interne (structures de fonctions) ou 3 dossiers d'arrivée
-              d'exemple si vos collections sont encore vides.
-            </p>
             <div className="row-wrap">
-              <button
-                type="button"
-                className="btn btn-glass btn-sm"
-                onClick={() => void onSeedContacts()}
-              >
-                Initialiser l'annuaire MAS
+              <button type="button" className="btn btn-glass btn-sm" onClick={() => void onSeedContacts()}>
+                Annuaire MAS
               </button>
-              <button
-                type="button"
-                className="btn btn-glass btn-sm"
-                onClick={() => void onSeedDemoCases()}
-              >
-                Charger 3 arrivées d'exemple
+              <button type="button" className="btn btn-glass btn-sm" onClick={() => void onSeedDocuments()}>
+                Documents modèles
+              </button>
+              <button type="button" className="btn btn-glass btn-sm" onClick={() => void onSeedDemoCases()}>
+                3 arrivées démo
               </button>
             </div>
           </div>
 
-          <div className="glass-panel" style={{ padding: 20 }}>
+          <div className="glass-panel" style={{ padding: 18 }}>
             <div className="row" style={{ gap: 8, marginBottom: 12 }}>
-              <Users size={18} style={{ color: "var(--accent)" }} />
-              <strong style={{ fontSize: 16 }}>Gestion des droits d'accès ({allUsers.length})</strong>
+              <Users size={17} style={{ color: "var(--accent)" }} />
+              <strong style={{ fontSize: 15.5 }}>Droits d'accès ({allUsers.length})</strong>
             </div>
             <div className="stack-sm">
               {allUsers.map((u) => (
@@ -251,21 +247,17 @@ export function AccountPage({
                     borderRadius: 14,
                     background: "var(--glass-chip)",
                     border: "1px solid var(--glass-border-subtle)",
-                    display: "grid",
-                    gap: 10,
                   }}
                 >
-                  <div className="row-between" style={{ flexWrap: "wrap" }}>
+                  <div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
                     <div>
                       <strong style={{ fontSize: 14.5 }}>{u.displayName}</strong>
-                      <span className="muted small" style={{ display: "block" }}>
-                        {u.email}
-                      </span>
+                      <span className="muted small" style={{ display: "block" }}>{u.email}</span>
                     </div>
                     <div className="row-wrap">
                       <select
                         className="select"
-                        style={{ width: "auto", padding: "7px 10px" }}
+                        style={{ width: "auto", padding: "7px 10px", fontSize: 13.5 }}
                         value={u.accessRole}
                         onChange={(e) =>
                           void onUpdateUserRole(
@@ -281,18 +273,13 @@ export function AccountPage({
                           </option>
                         ))}
                       </select>
-
                       {u.accessRole === "intervenant" && (
                         <select
                           className="select"
-                          style={{ width: "auto", padding: "7px 10px" }}
+                          style={{ width: "auto", padding: "7px 10px", fontSize: 13.5 }}
                           value={u.intervenantDepartment || "RH"}
                           onChange={(e) =>
-                            void onUpdateUserRole(
-                              u.uid,
-                              "intervenant",
-                              e.target.value as StakeholderKey
-                            )
+                            void onUpdateUserRole(u.uid, "intervenant", e.target.value as StakeholderKey)
                           }
                         >
                           {STAKEHOLDERS.map((s) => (
@@ -311,22 +298,18 @@ export function AccountPage({
         </section>
       )}
 
-      {/* PWA install tip */}
-      <div className="glass-panel" style={{ padding: 20 }}>
-        <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+      <div className="glass-panel row-between" style={{ padding: 15 }}>
+        <div className="row" style={{ gap: 10 }}>
           <Smartphone size={18} style={{ color: "var(--accent-teal)" }} />
-          <strong style={{ fontSize: 16 }}>Installer sur téléphone (iOS & Android)</strong>
+          <strong style={{ fontSize: 14.5 }}>Installer sur iOS / Android</strong>
         </div>
-        <div className="stack-sm muted small">
-          <span>
-            <strong>iPhone (Safari) :</strong> appuyez sur le bouton Partager puis « Sur l'écran
-            d'accueil ».
-          </span>
-          <span>
-            <strong>Android (Chrome) :</strong> ouvrez le menu ⋮ puis « Installer l'application » ou
-            « Ajouter à l'écran d'accueil ».
-          </span>
-        </div>
+        <InfoTip
+          title="Installer MAS Accueil comme app"
+          bullets={[
+            "iPhone (Safari) : bouton Partager → « Sur l'écran d'accueil ».",
+            "Android (Chrome) : menu ⋮ → « Installer l'application ».",
+          ]}
+        />
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, MapPin, Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import { RoleIcon } from "../components/RoleIcon";
+import { InfoTip } from "../components/InfoTip";
 import { JOB_ROLES, ROLE_FAMILIES } from "../data/roles";
 
 interface RolesPageProps {
@@ -30,11 +31,13 @@ export function RolesPage({ checkedItems, onOpenRole }: RolesPageProps) {
     <div className="stack" style={{ gap: 18 }}>
       <div>
         <span className="eyebrow">Boîte à outils par poste</span>
-        <h1 className="page-title">Fiches de prise de poste</h1>
-        <p className="page-subtitle">
-          Sélectionnez un métier pour ouvrir son parcours d'intégration complet, ses horaires,
-          logiciels, réunions et sa checklist interactive.
-        </p>
+        <div className="title-row">
+          <h1 className="page-title">Fiches métiers</h1>
+          <InfoTip
+            title="Comment utiliser les fiches ?"
+            description="Chaque fiche regroupe la checklist interactive (Avant J1 → Mois 1), les horaires, les logiciels clés, les réunions et les vigilances terrain."
+          />
+        </div>
       </div>
 
       <div style={{ position: "relative" }}>
@@ -53,7 +56,7 @@ export function RolesPage({ checkedItems, onOpenRole }: RolesPageProps) {
           type="search"
           className="input"
           style={{ paddingLeft: 42 }}
-          placeholder="Filtrer par poste ou outil (IDE, NetVie, Ergothérapeute, ASR…)"
+          placeholder="Filtrer par poste ou outil…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -74,8 +77,7 @@ export function RolesPage({ checkedItems, onOpenRole }: RolesPageProps) {
 
       {filtered.length === 0 ? (
         <div className="glass-panel" style={{ padding: 28, textAlign: "center" }}>
-          <strong>Aucune fiche ne correspond à votre recherche.</strong>
-          <p className="muted mt-1">Essayez un autre mot-clé ou la catégorie « Toutes ».</p>
+          <strong>Aucune fiche trouvée.</strong>
         </div>
       ) : (
         <div className="cards-grid cols-3">
@@ -85,71 +87,50 @@ export function RolesPage({ checkedItems, onOpenRole }: RolesPageProps) {
             const pct = total ? Math.round((done / total) * 100) : 0;
 
             return (
-              <button
+              <div
                 key={role.id}
-                type="button"
                 className="glass-panel role-card pressable"
+                role="button"
+                tabIndex={0}
                 onClick={() => onOpenRole(role.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpenRole(role.id);
+                  }
+                }}
               >
-                <div className="row-between" style={{ width: "100%" }}>
-                  <div className="icon-tile" style={{ background: role.colorAccent }}>
-                    <RoleIcon name={role.iconName} size={20} />
+                <div className="compact-card-head">
+                  <div className="row" style={{ gap: 10 }}>
+                    <div className="icon-tile" style={{ background: role.colorAccent, width: 38, height: 38, borderRadius: 12 }}>
+                      <RoleIcon name={role.iconName} size={19} />
+                    </div>
+                    <span className="badge badge-soft">{role.family}</span>
                   </div>
-                  <span className="badge badge-soft">{role.family}</span>
+                  <InfoTip
+                    title={role.title}
+                    description={role.summary}
+                    bullets={[`Lieu : ${role.location}`, `Outils : ${role.keyTools.join(", ")}`]}
+                  />
                 </div>
 
-                <div>
-                  <strong style={{ fontSize: 16, display: "block", lineHeight: 1.25 }}>
-                    {role.title}
-                  </strong>
-                  <p
-                    className="muted small"
-                    style={{
-                      margin: "6px 0 0",
-                      display: "-webkit-box",
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical",
-                      overflow: "hidden",
-                    }}
-                  >
-                    {role.summary}
-                  </p>
-                </div>
-
-                <div className="row muted small" style={{ gap: 6 }}>
-                  <MapPin size={13} style={{ flexShrink: 0 }} />
-                  <span
-                    style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {role.location}
-                  </span>
-                </div>
+                <strong style={{ fontSize: 15.5, lineHeight: 1.25 }}>{role.title}</strong>
 
                 <div style={{ marginTop: "auto", width: "100%" }}>
                   <div className="row-between small" style={{ marginBottom: 6 }}>
                     <span className="muted">
-                      Checklist : {done}/{total}
+                      {done}/{total} étapes
                     </span>
                     <strong style={{ color: role.colorAccent }}>{pct}%</strong>
                   </div>
                   <div className="progress-track">
-                    <div
-                      className="progress-fill"
-                      style={{ width: `${pct}%`, background: role.colorAccent }}
-                    />
+                    <div className="progress-fill" style={{ width: `${pct}%`, background: role.colorAccent }} />
                   </div>
-                  <div
-                    className="row small mt-2"
-                    style={{ color: "var(--accent)", fontWeight: 600, gap: 4 }}
-                  >
-                    Ouvrir la fiche <ChevronRight size={15} />
+                  <div className="row small mt-2" style={{ color: "var(--accent)", fontWeight: 600, gap: 4 }}>
+                    Ouvrir <ChevronRight size={15} />
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
-import { motion } from "motion/react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Briefcase,
   ClipboardCheck,
   Compass,
+  FileText,
   Home,
   Moon,
   Search,
@@ -23,12 +23,21 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; short: string; icon: typeof Home }> = [
-  { id: "accueil", label: "Accueil", short: "Accueil", icon: Home },
-  { id: "metiers", label: "Fiches métiers", short: "Métiers", icon: Briefcase },
-  { id: "outils", label: "Boîte à outils", short: "Outils", icon: Compass },
-  { id: "suivi", label: "Suivi d'arrivée", short: "Suivi", icon: ClipboardCheck },
-  { id: "compte", label: "Mon compte", short: "Compte", icon: User },
+const SIDEBAR_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
+  { id: "accueil", label: "Accueil", icon: Home },
+  { id: "metiers", label: "Fiches métiers", icon: Briefcase },
+  { id: "outils", label: "Outils & Plan 3D", icon: Compass },
+  { id: "documents", label: "Documents", icon: FileText },
+  { id: "suivi", label: "Suivi arrivées", icon: ClipboardCheck },
+  { id: "compte", label: "Mon compte", icon: User },
+];
+
+const DOCK_ITEMS: Array<{ id: NavTab; short: string; icon: typeof Home }> = [
+  { id: "accueil", short: "Accueil", icon: Home },
+  { id: "metiers", short: "Métiers", icon: Briefcase },
+  { id: "outils", short: "Outils", icon: Compass },
+  { id: "documents", short: "Docs", icon: FileText },
+  { id: "suivi", short: "Suivi", icon: ClipboardCheck },
 ];
 
 export function AppShell({
@@ -41,6 +50,15 @@ export function AppShell({
   userProfile,
   children,
 }: AppShellProps) {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   const initials = userProfile?.displayName
     ? userProfile.displayName
         .split(/\s+/)
@@ -60,12 +78,12 @@ export function AppShell({
             </div>
             <div className="brand-text">
               <strong>MAS Accueil</strong>
-              <small>Centre Lecourbe · Pôle Adulte</small>
+              <small>Centre Lecourbe</small>
             </div>
           </div>
 
           <nav className="nav-list">
-            {NAV_ITEMS.map((item) => {
+            {SIDEBAR_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -76,14 +94,6 @@ export function AppShell({
                   onClick={() => onSelectTab(item.id)}
                   aria-current={active ? "page" : undefined}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="sidebar-active-pill"
-                      className="nav-item-pill"
-                      aria-hidden="true"
-                      transition={{ type: "spring", stiffness: 320, damping: 32 }}
-                    />
-                  )}
                   <Icon size={19} strokeWidth={active ? 2.3 : 1.9} />
                   <span>{item.label}</span>
                 </button>
@@ -92,17 +102,13 @@ export function AppShell({
           </nav>
 
           <div className="sidebar-footer">
-            <strong>{isLiveSync ? "Synchronisation temps réel" : "Mode aperçu local"}</strong>
-            <span>
-              {isLiveSync
-                ? "Connecté à Firestore (Europe)"
-                : "Connectez-vous pour sauvegarder & partager"}
-            </span>
+            <strong>{isLiveSync ? "Sync temps réel" : "Mode aperçu"}</strong>
+            <span>{isLiveSync ? "Firestore (Paris)" : "Local (non connecté)"}</span>
           </div>
         </aside>
 
         <div className="main-col">
-          <header className="topbar">
+          <header className={`topbar ${scrolled ? "is-scrolled" : ""}`}>
             <div className="topbar-inner">
               <div className="mobile-brand">
                 <img src="/icon.svg" alt="" />
@@ -116,7 +122,7 @@ export function AppShell({
                 aria-label="Rechercher dans la boîte à outils"
               >
                 <Search size={16} />
-                <span>Rechercher un métier, une salle, un outil…</span>
+                <span>Rechercher métier, salle, doc…</span>
                 <kbd>Ctrl K</kbd>
               </button>
 
@@ -149,9 +155,10 @@ export function AppShell({
 
                 <button
                   type="button"
-                  className="avatar-btn pressable"
+                  className={`avatar-btn pressable ${activeTab === "compte" ? "is-active" : ""}`}
                   onClick={() => onSelectTab("compte")}
                   aria-label="Ouvrir mon compte"
+                  aria-current={activeTab === "compte" ? "page" : undefined}
                 >
                   {userProfile?.photoURL ? (
                     <img src={userProfile.photoURL} alt={userProfile.displayName} />
@@ -167,7 +174,7 @@ export function AppShell({
         </div>
 
         <nav className="bottom-dock" aria-label="Navigation mobile">
-          {NAV_ITEMS.map((item) => {
+          {DOCK_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -178,14 +185,6 @@ export function AppShell({
                 onClick={() => onSelectTab(item.id)}
                 aria-current={active ? "page" : undefined}
               >
-                {active && (
-                  <motion.span
-                    layoutId="dock-active-pill"
-                    className="tab-btn-pill"
-                    aria-hidden="true"
-                    transition={{ type: "spring", stiffness: 320, damping: 32 }}
-                  />
-                )}
                 <Icon size={20} strokeWidth={active ? 2.3 : 1.8} />
                 <span>{item.short}</span>
               </button>

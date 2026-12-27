@@ -49,6 +49,8 @@
 
   /* Layered translucent Liquid Glass materials */
   --glass-chrome: rgba(255, 255, 255, 0.78);
+  --glass-topbar: rgba(238, 244, 251, 0.9);
+  --topbar-fade: rgba(234, 241, 250, 0.96);
   --glass-surface: rgba(255, 255, 255, 0.58);
   --glass-surface-strong: rgba(255, 255, 255, 0.8);
   --glass-elevated: rgba(255, 255, 255, 0.92);
@@ -108,6 +110,8 @@
     --text-tertiary: #94a3b8;
 
     --glass-chrome: rgba(12, 20, 38, 0.78);
+    --glass-topbar: rgba(9, 15, 29, 0.9);
+    --topbar-fade: rgba(6, 11, 22, 0.96);
     --glass-surface: rgba(16, 26, 48, 0.58);
     --glass-surface-strong: rgba(20, 32, 58, 0.76);
     --glass-elevated: rgba(17, 27, 50, 0.92);
@@ -161,6 +165,8 @@
   --text-tertiary: #94a3b8;
 
   --glass-chrome: rgba(12, 20, 38, 0.78);
+  --glass-topbar: rgba(9, 15, 29, 0.9);
+  --topbar-fade: rgba(6, 11, 22, 0.96);
   --glass-surface: rgba(16, 26, 48, 0.58);
   --glass-surface-strong: rgba(20, 32, 58, 0.76);
   --glass-elevated: rgba(17, 27, 50, 0.92);

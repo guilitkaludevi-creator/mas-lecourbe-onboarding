@@ -1,16 +1,18 @@
 import { useMemo, useState } from "react";
-import { Briefcase, Calendar, ClipboardCheck, Laptop, MapPin, Search, BookOpen } from "lucide-react";
+import { Briefcase, Calendar, ClipboardCheck, FileText, Laptop, MapPin, Search, BookOpen } from "lucide-react";
 import { GlassSheet } from "./GlassSheet";
 import { JOB_ROLES } from "../data/roles";
 import { FLOOR_PLANS, GLOSSARY, MEETINGS, SOFTWARE_GUIDES } from "../data/masKnowledge";
-import type { NavTab, OnboardingCase } from "../types/models";
+import type { MasDocument, NavTab, OnboardingCase } from "../types/models";
 
 interface GlobalSearchSheetProps {
   open: boolean;
   onClose: () => void;
   cases: OnboardingCase[];
+  documents: MasDocument[];
   onOpenRole: (roleId: string) => void;
   onOpenCase: (caseId: string) => void;
+  onOpenDoc: (doc: MasDocument) => void;
   onNavigate: (tab: NavTab) => void;
 }
 
@@ -18,8 +20,10 @@ export function GlobalSearchSheet({
   open,
   onClose,
   cases,
+  documents,
   onOpenRole,
   onOpenCase,
+  onOpenDoc,
   onNavigate,
 }: GlobalSearchSheetProps) {
   const [query, setQuery] = useState("");
@@ -77,8 +81,18 @@ export function GlobalSearchSheet({
       )
       .slice(0, 5);
 
-    return { roles, rooms, software, meetings, glossary, matchedCases };
-  }, [q, cases]);
+    const matchedDocs = documents
+      .filter(
+        (d) =>
+          q &&
+          (d.title.toLowerCase().includes(q) ||
+            d.category.toLowerCase().includes(q) ||
+            d.summary.toLowerCase().includes(q))
+      )
+      .slice(0, 5);
+
+    return { roles, rooms, software, meetings, glossary, matchedCases, matchedDocs };
+  }, [q, cases, documents]);
 
   const hasAny =
     results.roles.length +
@@ -86,7 +100,8 @@ export function GlobalSearchSheet({
       results.software.length +
       results.meetings.length +
       results.glossary.length +
-      results.matchedCases.length >
+      results.matchedCases.length +
+      results.matchedDocs.length >
     0;
 
   return (
@@ -138,6 +153,29 @@ export function GlobalSearchSheet({
                 <div>
                   <strong style={{ display: "block", fontSize: 14.5 }}>{r.title}</strong>
                   <span className="muted small">{r.location}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {results.matchedDocs.length > 0 && (
+          <div className="stack-sm">
+            <span className="eyebrow">Documents utiles</span>
+            {results.matchedDocs.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className="checklist-item pressable"
+                onClick={() => {
+                  onOpenDoc(d);
+                  onClose();
+                }}
+              >
+                <FileText size={18} style={{ color: "#7c3aed", marginTop: 2 }} />
+                <div>
+                  <strong style={{ display: "block", fontSize: 14.5 }}>{d.title}</strong>
+                  <span className="muted small">{d.category}</span>
                 </div>
               </button>
             ))}

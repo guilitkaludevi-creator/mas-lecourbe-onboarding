@@ -35,7 +35,44 @@ export type MasUnit =
   | "ATA (Appartements)"
   | "Transversal / Direction";
 
-export type NavTab = "accueil" | "metiers" | "outils" | "suivi" | "compte";
+export type NavTab = "accueil" | "metiers" | "outils" | "documents" | "suivi" | "compte";
+
+export type DocCategory =
+  | "Livret d'accueil"
+  | "Fiches méthodes"
+  | "Protocoles"
+  | "RH & Vie pratique"
+  | "Qualité & Ageval"
+  | "Formation";
+
+export type DocKind = "file" | "link" | "note";
+
+export interface MasDocument {
+  id: string;
+  title: string;
+  category: DocCategory;
+  kind: DocKind;
+  summary: string;
+  targetRoleIds: string[]; // empty = all roles
+  pinned: boolean;
+  externalUrl: string;
+  bodyText: string;
+  fileName: string;
+  fileMimeType: string;
+  fileSize: number;
+  createdByUid: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MasDocumentFile {
+  docId: string;
+  fileName: string;
+  mimeType: string;
+  dataUrl: string;
+  updatedAt?: unknown;
+}
 
 export type ChecklistPhase = "Avant J1" | "Jour J" | "Semaine 1" | "Mois 1";
 

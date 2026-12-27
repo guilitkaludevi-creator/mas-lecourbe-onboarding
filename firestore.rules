@@ -77,11 +77,40 @@ rules_version = '2';
 //   - sortOrder: int (required, 0..1000)
 //   - updatedAt: timestamp (required, == request.time on write)
 //
+// Collection: mas_documents/{docId}  (non-PII onboarding resources metadata)
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - title: string (required, 1..140 chars)
+//   - category: string enum ["Livret d'accueil", 'Fiches méthodes', 'Protocoles', 'RH & Vie pratique', 'Qualité & Ageval', 'Formation'] (required)
+//   - kind: string enum ['file', 'link', 'note'] (required, immutable)
+//   - summary: string (required, 0..400 chars)
+//   - targetRoleIds: list (required, <= 20 items; non-empty first element string <= 64 chars)
+//   - pinned: bool (required)
+//   - externalUrl: string (required, '' or http(s) URL <= 500 chars)
+//   - bodyText: string (required, 0..15000 chars)
+//   - fileName: string (required, immutable, 0..160 chars)
+//   - fileMimeType: string (required, immutable, 0..100 chars)
+//   - fileSize: int (required, immutable, 0..700000)
+//   - createdByUid: string (required, immutable, 1..128 chars, == request.auth.uid on create)
+//   - createdByName: string (required, immutable, 1..80 chars)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Collection: mas_document_files/{docId}  (base64 dataUrl payloads for uploaded files)
+// Document ID: Matching mas_documents/{docId} ID
+// Fields:
+//   - docId: string (required, immutable, == docId)
+//   - fileName: string (required, 1..160 chars)
+//   - mimeType: string (required, 1..100 chars)
+//   - dataUrl: string (required, 1..980000 chars; allowed safe base64 MIME prefixes only)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
 // Queries Aligned:
 //   - users: orderBy('displayName', 'asc') -> admin read
 //   - onboarding_cases: orderBy('startDate', 'asc') -> staff read
 //   - onboarding_cases/{caseId}/tasks: orderBy('sortOrder', 'asc') -> staff read (parent case must exist)
 //   - mas_contacts: orderBy('sortOrder', 'asc') -> authenticated read
+//   - mas_documents: orderBy('updatedAt', 'desc') -> authenticated read
 //
 // Note (prototype): Case counters (totalTasks, doneTasks, blockedTasks) are
 // recalculated client-side after task writes; for hardened production scale,
@@ -180,6 +209,20 @@ service cloud.firestore {
 
     function isValidStakeholder(key) {
       return key in ['RH', 'DSI', 'CADRE', 'LOGISTIQUE', 'ADMIN', 'QUALITE'];
+    }
+
+    function isAllowedDataUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 980000
+        && (
+          (url.size() > 28 && url[0:28] == 'data:application/pdf;base64,')
+          || (url.size() > 22 && url[0:22] == 'data:image/png;base64,')
+          || (url.size() > 23 && url[0:23] == 'data:image/jpeg;base64,')
+          || (url.size() > 23 && url[0:23] == 'data:image/webp;base64,')
+          || (url.size() > 23 && url[0:23] == 'data:text/plain;base64,')
+          || (url.size() > 84 && url[0:84] == 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,')
+        );
     }
 
     function parentCaseExists(caseId) {
@@ -315,6 +358,51 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMasDocument(data) {
+      return hasRequiredFields([
+          'title', 'category', 'kind', 'summary', 'targetRoleIds',
+          'pinned', 'externalUrl', 'bodyText', 'fileName', 'fileMimeType',
+          'fileSize', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'title', 'category', 'kind', 'summary', 'targetRoleIds',
+          'pinned', 'externalUrl', 'bodyText', 'fileName', 'fileMimeType',
+          'fileSize', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.title, 1, 140)
+        && data.category in [
+          "Livret d'accueil", 'Fiches méthodes', 'Protocoles',
+          'RH & Vie pratique', 'Qualité & Ageval', 'Formation'
+        ]
+        && data.kind in ['file', 'link', 'note']
+        && isBoundedString(data.summary, 0, 400)
+        && isValidList(data.targetRoleIds, 20)
+        && (data.targetRoleIds.size() == 0
+          || (data.targetRoleIds[0] is string && data.targetRoleIds[0].size() <= 64))
+        && data.pinned is bool
+        && data.externalUrl is string
+        && (data.externalUrl == '' || isValidUrl(data.externalUrl))
+        && isBoundedString(data.bodyText, 0, 15000)
+        && isBoundedString(data.fileName, 0, 160)
+        && isBoundedString(data.fileMimeType, 0, 100)
+        && data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 700000
+        && isBoundedString(data.createdByUid, 1, 128)
+        && isBoundedString(data.createdByName, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasDocumentFile(data, pathDocId) {
+      return hasRequiredFields(['docId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt'])
+        && hasOnlyAllowedFields(['docId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt'])
+        && data.docId is string
+        && data.docId == pathDocId
+        && isBoundedString(data.fileName, 1, 160)
+        && isBoundedString(data.mimeType, 1, 100)
+        && isAllowedDataUrl(data.dataUrl)
+        && data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -438,6 +526,46 @@ service cloud.firestore {
 
       allow update: if isCadreOrAdmin()
         && isValidContact(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isCadreOrAdmin();
+    }
+
+    // 6. Onboarding documents metadata (non-PII, authenticated members only)
+    match /mas_documents/{docId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isCadreOrAdmin()
+        && isValidMasDocument(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isCadreOrAdmin()
+        && isValidMasDocument(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'createdByUid', 'createdByName', 'createdAt',
+          'kind', 'fileName', 'fileMimeType', 'fileSize'
+        ])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isCadreOrAdmin();
+    }
+
+    // 7. Base64 file payloads for uploaded onboarding documents (authenticated members only)
+    match /mas_document_files/{docId} {
+      allow read: if isAuthenticated();
+
+      // Uses existsAfter so atomic writeBatch creation of metadata + payload succeeds
+      allow create: if isCadreOrAdmin()
+        && existsAfter(/databases/$(database)/documents/mas_documents/$(docId))
+        && isValidMasDocumentFile(request.resource.data, docId)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isCadreOrAdmin()
+        && exists(/databases/$(database)/documents/mas_documents/$(docId))
+        && isValidMasDocumentFile(request.resource.data, docId)
+        && areImmutableFieldsUnchanged(['docId'])
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if isCadreOrAdmin();

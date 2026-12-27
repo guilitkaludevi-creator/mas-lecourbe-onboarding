@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   orderBy,
@@ -15,12 +16,17 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase/config";
 import { DEFAULT_CONTACTS } from "../data/masKnowledge";
+import { DEFAULT_DOCUMENTS } from "../data/defaultDocuments";
 import { buildDemoData } from "../data/onboardingTemplates";
 import type {
   AccessRole,
   CaseStatus,
   ContractType,
+  DocCategory,
+  DocKind,
   MasContact,
+  MasDocument,
+  MasDocumentFile,
   MasUnit,
   OnboardingCase,
   OnboardingTask,
@@ -410,4 +416,127 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
     await batch.commit();
   }
   return cases.length;
+}
+
+// ============================================================
+// Documents utiles (mas_documents + mas_document_files)
+// ============================================================
+
+export function subscribeDocuments(
+  onData: (docs: MasDocument[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, "mas_documents"), orderBy("updatedAt", "desc"));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ ...(d.data() as MasDocument), id: d.id })));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export interface CreateDocumentInput {
+  title: string;
+  category: DocCategory;
+  kind: DocKind;
+  summary: string;
+  targetRoleIds: string[];
+  pinned: boolean;
+  externalUrl: string;
+  bodyText: string;
+  fileName: string;
+  fileMimeType: string;
+  fileSize: number;
+  createdByName: string;
+}
+
+export async function createDocument(
+  input: CreateDocumentInput,
+  creatorUid: string,
+  fileDataUrl?: string
+): Promise<string> {
+  const docRef = doc(collection(db, "mas_documents"));
+  const meta = {
+    title: input.title.trim().slice(0, 140),
+    category: input.category,
+    kind: input.kind,
+    summary: input.summary.trim().slice(0, 400),
+    targetRoleIds: input.targetRoleIds.slice(0, 20),
+    pinned: input.pinned,
+    externalUrl: input.externalUrl.trim().slice(0, 500),
+    bodyText: input.bodyText.slice(0, 15000),
+    fileName: input.fileName.slice(0, 160),
+    fileMimeType: input.fileMimeType.slice(0, 100),
+    fileSize: input.fileSize,
+    createdByUid: creatorUid,
+    createdByName: input.createdByName.trim().slice(0, 80) || "Direction MAS",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (input.kind === "file" && fileDataUrl) {
+    const batch = writeBatch(db);
+    batch.set(docRef, meta);
+    batch.set(doc(db, "mas_document_files", docRef.id), {
+      docId: docRef.id,
+      fileName: meta.fileName,
+      mimeType: meta.fileMimeType,
+      dataUrl: fileDataUrl,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } else {
+    await setDoc(docRef, meta);
+  }
+  return docRef.id;
+}
+
+export async function updateDocument(
+  docId: string,
+  patch: Partial<Pick<MasDocument, "title" | "category" | "summary" | "pinned" | "externalUrl" | "bodyText" | "targetRoleIds">>
+): Promise<void> {
+  await updateDoc(doc(db, "mas_documents", docId), {
+    ...patch,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteDocument(docId: string, hasFilePayload: boolean): Promise<void> {
+  if (hasFilePayload) {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "mas_document_files", docId));
+    batch.delete(doc(db, "mas_documents", docId));
+    await batch.commit();
+  } else {
+    await deleteDoc(doc(db, "mas_documents", docId));
+  }
+}
+
+export async function fetchDocumentFileDataUrl(docId: string): Promise<string | null> {
+  const snap = await getDoc(doc(db, "mas_document_files", docId));
+  if (!snap.exists()) return null;
+  const data = snap.data() as MasDocumentFile;
+  return data.dataUrl || null;
+}
+
+export async function seedDefaultDocumentsIfEmpty(
+  creatorUid: string,
+  creatorName: string
+): Promise<number> {
+  const existing = await getDocs(collection(db, "mas_documents"));
+  if (!existing.empty) return 0;
+  const batch = writeBatch(db);
+  DEFAULT_DOCUMENTS.forEach((item) => {
+    const ref = doc(collection(db, "mas_documents"));
+    batch.set(ref, {
+      ...item,
+      createdByUid: creatorUid,
+      createdByName: creatorName.trim().slice(0, 80) || item.createdByName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+  return DEFAULT_DOCUMENTS.length;
 }

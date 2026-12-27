@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronRight, Lock, Plus, Users } from "lucide-react";
 import { ProgressRing } from "../components/ProgressRing";
+import { InfoTip } from "../components/InfoTip";
 import { STAKEHOLDERS, STAKEHOLDER_MAP } from "../data/onboardingTemplates";
 import type { OnboardingCase, OnboardingTask, StakeholderKey, TaskStatus } from "../types/models";
 
@@ -67,12 +68,15 @@ export function TrackerPage({
     <div className="stack" style={{ gap: 18 }}>
       <div className="row-between" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
         <div>
-          <span className="eyebrow">Pilotage cadre & services</span>
-          <h1 className="page-title">Suivi des arrivées</h1>
-          <p className="page-subtitle">
-            Orchestration multi-intervenants (RH, DSI, Cadre, Logistique, Admin, Qualité) de J-15 à
-            J+60 pour chaque nouveau professionnel.
-          </p>
+          <span className="eyebrow">Pilotage cadre &amp; services</span>
+          <div className="title-row">
+            <h1 className="page-title">Suivi des arrivées</h1>
+            <InfoTip
+              title="Fonctionnement du suivi"
+              description="Chaque arrivée génère automatiquement les tâches de J-15 à J+60 réparties entre 6 intervenants."
+              bullets={STAKEHOLDERS.map((s) => `${s.shortLabel} : ${s.description}`)}
+            />
+          </div>
         </div>
 
         <button
@@ -89,8 +93,7 @@ export function TrackerPage({
       {!isLiveSync && (
         <div className="banner">
           <span>
-            <strong>Mode aperçu démo :</strong> vous pouvez tester l'interface librement en local.
-            Connectez-vous pour synchroniser vos vrais dossiers dans Firestore.
+            <strong>Mode aperçu démo</strong> — connectez-vous pour synchroniser Firestore.
           </span>
           <button type="button" className="btn btn-glass btn-sm" onClick={onGoToAccount}>
             Se connecter
@@ -102,51 +105,35 @@ export function TrackerPage({
         <div className="banner is-info">
           <span className="row" style={{ gap: 8 }}>
             <Lock size={16} />
-            <span>
-              Votre compte est en mode <strong>lecture / intervenant</strong>. Un administrateur
-              peut activer les droits cadre ou intervenant depuis l'onglet Compte.
-            </span>
+            <span>Droits cadre requis pour créer un dossier.</span>
           </span>
         </div>
       )}
 
-      {/* KPI Cards — Bento Glass (Admin V45 inspired) */}
-      <div className="kpi-grid reveal-stagger">
-        <div className="glass-panel kpi-card kpi-accent-indigo">
-          <div className="kpi-label">Arrivées actives</div>
+      <div className="kpi-grid">
+        <div className="glass-panel kpi-card" style={{ background: "var(--kpi-blue-bg)", borderColor: "var(--kpi-blue-border)" }}>
+          <div className="kpi-label">Arrivées</div>
           <div className="kpi-value">{activeCases.length}</div>
-          <div className="muted small mt-1">Dossiers en cours</div>
         </div>
-        <div className="glass-panel kpi-card kpi-accent-blue">
-          <div className="kpi-label">Avancement global</div>
-          <div className="kpi-value" style={{ color: "var(--accent-strong)" }}>
-            {globalPct}%
-          </div>
-          <div className="muted small mt-1 tabular-nums">
-            {doneTasks} / {totalTasks} tâches
-          </div>
+        <div className="glass-panel kpi-card" style={{ background: "var(--kpi-indigo-bg)", borderColor: "var(--kpi-indigo-border)" }}>
+          <div className="kpi-label">Avancement</div>
+          <div className="kpi-value" style={{ color: "var(--accent-strong)" }}>{globalPct}%</div>
+          <div className="muted small mt-1">{doneTasks}/{totalTasks}</div>
         </div>
-        <div
-          className={`glass-panel kpi-card ${overdueTasks > 0 ? "kpi-accent-amber" : "kpi-accent-green"}`}
-        >
+        <div className="glass-panel kpi-card" style={{ background: overdueTasks > 0 ? "var(--kpi-amber-bg)" : "var(--kpi-green-bg)", borderColor: overdueTasks > 0 ? "var(--kpi-amber-border)" : "var(--kpi-green-border)" }}>
           <div className="kpi-label">En retard</div>
           <div className="kpi-value" style={{ color: overdueTasks > 0 ? "#d97706" : "#059669" }}>
             {overdueTasks}
           </div>
-          <div className="muted small mt-1">Échéance dépassée</div>
         </div>
-        <div
-          className={`glass-panel kpi-card ${blockedTasks > 0 ? "kpi-accent-red" : "kpi-accent-green"}`}
-        >
+        <div className="glass-panel kpi-card" style={{ background: blockedTasks > 0 ? "var(--kpi-red-bg)" : "var(--kpi-green-bg)", borderColor: blockedTasks > 0 ? "var(--kpi-red-border)" : "var(--kpi-green-border)" }}>
           <div className="kpi-label">Bloquées</div>
           <div className="kpi-value" style={{ color: blockedTasks > 0 ? "#dc2626" : "#059669" }}>
             {blockedTasks}
           </div>
-          <div className="muted small mt-1">Action requise</div>
         </div>
       </div>
 
-      {/* View Switcher */}
       <div className="segmented" style={{ maxWidth: 420 }}>
         <button
           type="button"
@@ -165,15 +152,11 @@ export function TrackerPage({
       </div>
 
       {viewMode === "cases" && (
-        <div className="cards-grid reveal-stagger">
+        <div className="cards-grid">
           {activeCases.length === 0 ? (
             <div className="glass-panel" style={{ padding: 28, textAlign: "center", gridColumn: "1 / -1" }}>
               <Users size={28} style={{ color: "var(--text-tertiary)", marginBottom: 8 }} />
               <strong style={{ display: "block" }}>Aucune arrivée enregistrée</strong>
-              <p className="muted mt-1">
-                Créez un premier dossier pour générer automatiquement les tâches RH, DSI, Logistique
-                et Cadre.
-              </p>
             </div>
           ) : (
             activeCases.map((c) => {
@@ -188,45 +171,34 @@ export function TrackerPage({
                   <div className="row" style={{ gap: 14, width: "100%" }}>
                     <ProgressRing
                       value={pct}
-                      size={66}
+                      size={64}
                       strokeWidth={6}
                       color={c.blockedTasks > 0 ? "#d97706" : pct === 100 ? "#10b981" : "#0a84ff"}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="row-wrap">
-                        <strong style={{ fontSize: 16.5 }}>{c.fullName}</strong>
+                        <strong style={{ fontSize: 16 }}>{c.fullName}</strong>
                         <span className="badge badge-soft">{c.contractType}</span>
                       </div>
                       <span className="muted small" style={{ display: "block", marginTop: 2 }}>
-                        {c.jobRoleTitle}
-                      </span>
-                      <span className="muted small" style={{ display: "block" }}>
-                        {c.unit} · J0 :{" "}
-                        <strong>
-                          {new Date(`${c.startDate}T12:00:00`).toLocaleDateString("fr-FR")}
-                        </strong>
+                        {c.unit} · J0 : {new Date(`${c.startDate}T12:00:00`).toLocaleDateString("fr-FR")}
                       </span>
                     </div>
                     <ChevronRight size={18} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
                   </div>
 
-                  <div className="row-between" style={{ width: "100%", paddingTop: 4 }}>
+                  <div className="row-between" style={{ width: "100%" }}>
                     <div className="row-wrap">
                       <span className="badge badge-soft">
                         <CheckCircle2 size={12} style={{ color: "#10b981" }} /> {c.doneTasks}/{c.totalTasks}
                       </span>
                       {c.blockedTasks > 0 && (
-                        <span
-                          className="badge"
-                          style={{ background: "rgba(220,38,38,0.14)", color: "#dc2626" }}
-                        >
+                        <span className="badge" style={{ background: "rgba(220,38,38,0.14)", color: "#dc2626" }}>
                           <AlertCircle size={12} /> {c.blockedTasks} bloquée{c.blockedTasks > 1 ? "s" : ""}
                         </span>
                       )}
                     </div>
-                    <span className="small" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                      Voir les tâches
-                    </span>
+                    <span className="small" style={{ color: "var(--accent)", fontWeight: 600 }}>Ouvrir</span>
                   </div>
                 </button>
               );
@@ -249,28 +221,27 @@ export function TrackerPage({
                   className={`chip ${selectedStakeholder === s.key ? "is-active" : ""}`}
                   onClick={() => setSelectedStakeholder(s.key)}
                 >
-                  {s.shortLabel} ({count} à traiter)
+                  {s.shortLabel} ({count})
                 </button>
               );
             })}
           </div>
 
           <div className="glass-panel" style={{ padding: 18 }}>
-            <div className="row-between" style={{ flexWrap: "wrap", marginBottom: 12 }}>
-              <div>
-                <strong style={{ fontSize: 17, color: STAKEHOLDER_MAP[selectedStakeholder].color }}>
-                  {STAKEHOLDER_MAP[selectedStakeholder].label}
-                </strong>
-                <p className="muted small" style={{ margin: "2px 0 0" }}>
-                  {STAKEHOLDER_MAP[selectedStakeholder].description}
-                </p>
-              </div>
-              <span className="badge badge-soft">{stakeholderTasks.length} tâches au total</span>
+            <div className="compact-card-head" style={{ marginBottom: 12 }}>
+              <strong style={{ fontSize: 16.5, color: STAKEHOLDER_MAP[selectedStakeholder].color }}>
+                {STAKEHOLDER_MAP[selectedStakeholder].label}
+              </strong>
+              <InfoTip
+                title={STAKEHOLDER_MAP[selectedStakeholder].label}
+                description={STAKEHOLDER_MAP[selectedStakeholder].description}
+                bullets={STAKEHOLDER_MAP[selectedStakeholder].examples}
+              />
             </div>
 
             {stakeholderTasks.length === 0 ? (
               <div className="muted" style={{ textAlign: "center", padding: "20px 0" }}>
-                Aucune tâche assignée à cet intervenant.
+                Aucune tâche assignée.
               </div>
             ) : (
               <div className="stack-sm">
@@ -279,8 +250,8 @@ export function TrackerPage({
                   const isOverdue = task.status !== "done" && task.dueDate < todayISO;
                   return (
                     <div key={task.id} className="task-row">
-                      <div className="row-between" style={{ alignItems: "flex-start" }}>
-                        <div>
+                      <div className="compact-card-head" style={{ alignItems: "flex-start" }}>
+                        <div style={{ minWidth: 0 }}>
                           <div className="row-wrap" style={{ marginBottom: 4 }}>
                             <button
                               type="button"
@@ -292,18 +263,19 @@ export function TrackerPage({
                             <span className="badge badge-soft">{task.milestone}</span>
                             <span
                               className="muted small"
-                              style={{
-                                color: isOverdue ? "#dc2626" : undefined,
-                                fontWeight: isOverdue ? 700 : 500,
-                              }}
+                              style={{ color: isOverdue ? "#dc2626" : undefined, fontWeight: isOverdue ? 700 : 500 }}
                             >
                               {new Date(`${task.dueDate}T12:00:00`).toLocaleDateString("fr-FR")}
-                              {isOverdue ? " · En retard" : ""}
+                              {isOverdue ? " · Retard" : ""}
                             </span>
                           </div>
                           <strong style={{ fontSize: 14.5, display: "block" }}>{task.title}</strong>
-                          <span className="muted small">{task.description}</span>
                         </div>
+                        <InfoTip
+                          title={task.title}
+                          description={task.description}
+                          bullets={task.note ? [`Note : ${task.note}`] : undefined}
+                        />
                       </div>
                       <div className="task-status-group">
                         {(["todo", "in_progress", "blocked", "done"] as TaskStatus[]).map((st) => (

@@ -1,6 +1,7 @@
-import { ArrowRight, Briefcase, Building2, ClipboardCheck, Compass, HeartHandshake, Shield } from "lucide-react";
+import { ArrowRight, Briefcase, Building2, ClipboardCheck, Compass, FileText, HeartHandshake } from "lucide-react";
 import { ProgressRing } from "../components/ProgressRing";
 import { RoleIcon } from "../components/RoleIcon";
+import { InfoTip } from "../components/InfoTip";
 import { JOB_ROLES } from "../data/roles";
 import { PUBLIC_DEFINITIONS, STRUCTURE_DEVICES } from "../data/masKnowledge";
 import type { NavTab, OnboardingCase } from "../types/models";
@@ -33,25 +34,46 @@ export function HomePage({
   const globalPct = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
   return (
-    <div className="stack" style={{ gap: 22 }}>
-      {/* Hero Glass Card */}
+    <div className="stack" style={{ gap: 20 }}>
+      {/* Hero Glass Card — clean & concise */}
       <section className="glass-strong hero-card">
         <div>
           <span className="eyebrow">
             <HeartHandshake size={14} /> Centre Lecourbe · Pôle Adulte
           </span>
-          <h1 className="page-title">Bienvenue à la MAS.</h1>
+          <div className="title-row">
+            <h1 className="page-title">Bienvenue à la MAS.</h1>
+            <InfoTip
+              title="À propos du Pôle Adulte"
+              description="Le Centre Lecourbe regroupe 77 places réparties sur 5 dispositifs (MAS, Accueil Temporaire, Accueil de Jour, MDRA, ATA)."
+              bullets={[
+                "Pôle Hébergement : 46 pl. MAS + 2 pl. temporaires",
+                "Pôle Répit-Transition : 11 pl. AJ + 14 pl. MDRA + 4 pl. ATA",
+              ]}
+            />
+          </div>
           <p className="page-subtitle">
-            Votre boîte à outils mobile et web pour réussir chaque prise de poste et coordonner
-            simplement les arrivées entre RH, DSI, encadrement, logistique et qualité.
+            Votre espace d'intégration et de suivi des arrivées.
           </p>
+
+          <div className="row-wrap mt-2">
+            {PUBLIC_DEFINITIONS.map((def) => (
+              <InfoTip
+                key={def.term}
+                title={def.term}
+                description={def.definition}
+                label={def.term}
+              />
+            ))}
+          </div>
+
           <div className="row-wrap mt-3">
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => onOpenRole(myRole.id)}
             >
-              Ouvrir ma fiche {myRole.shortLabel}
+              Ma fiche {myRole.shortLabel}
               <ArrowRight size={17} />
             </button>
             <button
@@ -59,7 +81,7 @@ export function HomePage({
               className="btn btn-glass"
               onClick={() => onNavigate("suivi")}
             >
-              Suivi des arrivées
+              Suivi arrivées
             </button>
           </div>
         </div>
@@ -71,32 +93,32 @@ export function HomePage({
             padding: 18,
             display: "flex",
             flexDirection: "column",
-            gap: 14,
+            gap: 12,
           }}
         >
           <div className="row" style={{ gap: 14 }}>
             <ProgressRing
               value={myPct}
-              size={84}
+              size={80}
               strokeWidth={8}
               color={myRole.colorAccent}
               label="Mon poste"
             />
             <div style={{ minWidth: 0, flex: 1 }}>
               <span className="muted small" style={{ display: "block" }}>
-                Parcours sélectionné
+                Parcours actif
               </span>
               <strong style={{ fontSize: 16, display: "block", lineHeight: 1.25 }}>
                 {myRole.shortLabel}
               </strong>
               <span className="muted small">
-                {myDone} / {myRole.checklist.length} étapes cochées
+                {myDone} / {myRole.checklist.length} étapes
               </span>
             </div>
           </div>
 
           <div className="field">
-            <label htmlFor="home-role-select">Changer mon métier de référence</label>
+            <label htmlFor="home-role-select">Mon métier</label>
             <select
               id="home-role-select"
               className="select"
@@ -113,88 +135,93 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Quick KPIs — Bento Glass (Admin V45 inspired) */}
-      <section className="kpi-grid reveal-stagger">
-        <div className="glass-panel kpi-card kpi-accent-blue">
+      {/* Compact KPIs */}
+      <section className="kpi-grid">
+        <div className="glass-panel kpi-card" style={{ background: "var(--kpi-blue-bg)", borderColor: "var(--kpi-blue-border)" }}>
           <div className="kpi-label">Fiches métiers</div>
           <div className="kpi-value">{JOB_ROLES.length}</div>
-          <div className="muted small mt-1">Soins, éduc., rééduc., support</div>
         </div>
-        <div className="glass-panel kpi-card kpi-accent-teal">
-          <div className="kpi-label">Places Pôle Adulte</div>
+        <div className="glass-panel kpi-card" style={{ background: "var(--kpi-teal-bg)", borderColor: "var(--kpi-teal-border)" }}>
+          <div className="kpi-label">Places</div>
           <div className="kpi-value">77</div>
-          <div className="muted small mt-1">46+2+11+14+4 places</div>
         </div>
-        <div className="glass-panel kpi-card kpi-accent-indigo">
-          <div className="kpi-label">Arrivées suivies</div>
+        <div className="glass-panel kpi-card" style={{ background: "var(--kpi-indigo-bg)", borderColor: "var(--kpi-indigo-border)" }}>
+          <div className="kpi-label">Arrivées</div>
           <div className="kpi-value">{activeCases.length}</div>
-          <div className="muted small mt-1 tabular-nums">Progression globale {globalPct}%</div>
+          <div className="muted small mt-1">{globalPct}% prêt</div>
         </div>
         <div
-          className={`glass-panel kpi-card ${blockedTasks > 0 ? "kpi-accent-red" : "kpi-accent-green"}`}
+          className="glass-panel kpi-card"
+          style={{
+            background: blockedTasks > 0 ? "var(--kpi-red-bg)" : "var(--kpi-green-bg)",
+            borderColor: blockedTasks > 0 ? "var(--kpi-red-border)" : "var(--kpi-green-border)",
+          }}
         >
-          <div className="kpi-label">Points bloqués</div>
+          <div className="kpi-label">Bloqués</div>
           <div className="kpi-value" style={{ color: blockedTasks > 0 ? "#dc2626" : "#059669" }}>
             {blockedTasks}
           </div>
-          <div className="muted small mt-1">{blockedTasks > 0 ? "À débloquer" : "Tout est fluide"}</div>
         </div>
       </section>
 
-      {/* Quick Access */}
+      {/* Concise Quick Access */}
       <section>
         <h2 className="section-title">Accès rapide</h2>
-        <div className="cards-grid cols-3 reveal-stagger">
-          <button
-            type="button"
-            className="glass-panel quick-card pressable"
-            onClick={() => onNavigate("metiers")}
-          >
-            <div className="icon-tile" style={{ background: "linear-gradient(135deg,#0ea5e9,#2563eb)" }}>
-              <Briefcase size={20} />
+        <div className="cards-grid cols-2">
+          <button type="button" className="glass-panel quick-card pressable" onClick={() => onNavigate("metiers")}>
+            <div className="row" style={{ gap: 12 }}>
+              <div className="icon-tile" style={{ background: "linear-gradient(135deg,#0ea5e9,#2563eb)" }}>
+                <Briefcase size={20} />
+              </div>
+              <div>
+                <strong style={{ fontSize: 15.5, display: "block" }}>Parcours par métier</strong>
+                <span className="muted small">15 fiches &amp; checklists</span>
+              </div>
             </div>
-            <strong style={{ fontSize: 16 }}>Parcours par métier</strong>
-            <span className="muted">
-              Checklists Avant J1, Jour J, Semaine 1 et Mois 1 pour les 15 postes de la MAS.
-            </span>
           </button>
 
-          <button
-            type="button"
-            className="glass-panel quick-card pressable"
-            onClick={() => onNavigate("outils")}
-          >
-            <div className="icon-tile" style={{ background: "linear-gradient(135deg,#0d9488,#0f766e)" }}>
-              <Compass size={20} />
+          <button type="button" className="glass-panel quick-card pressable" onClick={() => onNavigate("outils")}>
+            <div className="row" style={{ gap: 12 }}>
+              <div className="icon-tile" style={{ background: "linear-gradient(135deg,#0d9488,#0f766e)" }}>
+                <Compass size={20} />
+              </div>
+              <div>
+                <strong style={{ fontSize: 15.5, display: "block" }}>Outils &amp; Plan 3D</strong>
+                <span className="muted small">Logiciels, locaux &amp; réunions</span>
+              </div>
             </div>
-            <strong style={{ fontSize: 16 }}>Logiciels, plans & réunions</strong>
-            <span className="muted">
-              Windows, Outlook, NetVie, NEXT, Ageval, plan RDC → 4e étage et contacts utiles.
-            </span>
           </button>
 
-          <button
-            type="button"
-            className="glass-panel quick-card pressable"
-            onClick={() => onNavigate("suivi")}
-          >
-            <div className="icon-tile" style={{ background: "linear-gradient(135deg,#6366f1,#4f46e5)" }}>
-              <ClipboardCheck size={20} />
+          <button type="button" className="glass-panel quick-card pressable" onClick={() => onNavigate("documents")}>
+            <div className="row" style={{ gap: 12 }}>
+              <div className="icon-tile" style={{ background: "linear-gradient(135deg,#7c3aed,#6d28d9)" }}>
+                <FileText size={20} />
+              </div>
+              <div>
+                <strong style={{ fontSize: 15.5, display: "block" }}>Documents utiles</strong>
+                <span className="muted small">Livret d'accueil &amp; protocoles</span>
+              </div>
             </div>
-            <strong style={{ fontSize: 16 }}>Tableau cadre & intervenants</strong>
-            <span className="muted">
-              Suivi RH (badges), DSI (PC/comptes), Logistique (tenues/casier), Cadre & Qualité.
-            </span>
+          </button>
+
+          <button type="button" className="glass-panel quick-card pressable" onClick={() => onNavigate("suivi")}>
+            <div className="row" style={{ gap: 12 }}>
+              <div className="icon-tile" style={{ background: "linear-gradient(135deg,#6366f1,#4f46e5)" }}>
+                <ClipboardCheck size={20} />
+              </div>
+              <div>
+                <strong style={{ fontSize: 15.5, display: "block" }}>Suivi arrivées</strong>
+                <span className="muted small">RH, DSI, Cadre &amp; Logistique</span>
+              </div>
+            </div>
           </button>
         </div>
       </section>
 
-      {/* Featured Roles */}
+      {/* Featured Role Pills */}
       <section>
-        <div className="row-between" style={{ marginBottom: 12 }}>
-          <h2 className="section-title" style={{ margin: 0 }}>
-            Postes clés de la MAS
-          </h2>
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>Postes clés</h2>
           <button
             type="button"
             className="small"
@@ -227,15 +254,15 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Structure Overview */}
+      {/* Compact Structure Overview with InfoTip */}
       <section className="cards-grid">
         {STRUCTURE_DEVICES.map((pole) => (
-          <div key={pole.pole} className="glass-panel" style={{ padding: 20 }}>
+          <div key={pole.pole} className="glass-panel" style={{ padding: 18 }}>
             <div className="row" style={{ gap: 10, marginBottom: 12 }}>
-              <div className="icon-tile" style={{ background: pole.color, width: 36, height: 36, borderRadius: 11 }}>
-                <Building2 size={18} />
+              <div className="icon-tile" style={{ background: pole.color, width: 34, height: 34, borderRadius: 11 }}>
+                <Building2 size={17} />
               </div>
-              <strong style={{ fontSize: 16.5 }}>{pole.pole}</strong>
+              <strong style={{ fontSize: 15.5 }}>{pole.pole}</strong>
             </div>
             <div className="stack-sm">
               {pole.items.map((item) => (
@@ -249,38 +276,16 @@ export function HomePage({
                     border: "1px solid var(--glass-border-subtle)",
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ fontSize: 14, display: "block" }}>{item.name}</strong>
-                    <span className="muted small">{item.detail}</span>
+                  <strong style={{ fontSize: 14 }}>{item.name}</strong>
+                  <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+                    <span className="badge" style={{ background: `${pole.color}1e`, color: pole.color }}>
+                      {item.places} pl.
+                    </span>
+                    <InfoTip title={item.name} description={item.detail} />
                   </div>
-                  <span
-                    className="badge"
-                    style={{
-                      background: `${pole.color}1e`,
-                      color: pole.color,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {item.places} pl.
-                  </span>
                 </div>
               ))}
             </div>
-          </div>
-        ))}
-      </section>
-
-      {/* Public Definitions */}
-      <section className="cards-grid">
-        {PUBLIC_DEFINITIONS.map((def) => (
-          <div key={def.term} className="glass-panel" style={{ padding: 18 }}>
-            <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-              <Shield size={16} style={{ color: def.color }} />
-              <strong style={{ color: def.color, fontSize: 15 }}>{def.term}</strong>
-            </div>
-            <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              {def.definition}
-            </p>
           </div>
         ))}
       </section>
