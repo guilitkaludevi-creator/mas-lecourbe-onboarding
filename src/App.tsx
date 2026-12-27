@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import type { User } from "firebase/auth";
 import { AppShell } from "./components/AppShell";
@@ -681,22 +682,26 @@ export default function App() {
         }}
       />
 
-      {/* Toast */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            className="toast"
-            role="status"
-            aria-live="polite"
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            transition={{ type: "spring", bounce: 0, duration: 0.25 }}
-          >
-            {toast}
-          </motion.div>
+      {/* Toast (portaled above all sheets and modals) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {toast && (
+              <motion.div
+                className="toast"
+                role="status"
+                aria-live="polite"
+                initial={{ opacity: 0, x: "-50%", y: 16, scale: 0.96 }}
+                animate={{ opacity: 1, x: "-50%", y: 0, scale: 1 }}
+                exit={{ opacity: 0, x: "-50%", y: 10, scale: 0.96 }}
+                transition={{ type: "spring", bounce: 0, duration: 0.25 }}
+              >
+                {toast}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </AppShell>
   );
 }

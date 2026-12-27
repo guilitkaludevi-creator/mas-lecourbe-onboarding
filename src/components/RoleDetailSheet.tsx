@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Calendar, Check, Clock, Laptop, MapPin, PlusCircle, ShieldAlert } from "lucide-react";
 import { GlassSheet } from "./GlassSheet";
 import { RoleIcon } from "./RoleIcon";
@@ -23,6 +23,10 @@ export function RoleDetailSheet({
   onClose,
 }: RoleDetailSheetProps) {
   const [innerTab, setInnerTab] = useState<"checklist" | "outils" | "reunions">("checklist");
+
+  useEffect(() => {
+    setInnerTab("checklist");
+  }, [role?.id]);
 
   if (!role) return null;
 
@@ -58,10 +62,10 @@ export function RoleDetailSheet({
       <div className="stack">
         {/* Top summary card */}
         <div className="glass-panel" style={{ padding: 16 }}>
-          <div className="row" style={{ gap: 16, alignItems: "center" }}>
+          <div className="row" style={{ gap: 16, alignItems: "center", flexWrap: "wrap" }}>
             <ProgressRing value={pct} size={74} strokeWidth={7} color={role.colorAccent} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-secondary)" }}>
+            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.48, color: "var(--text-secondary)" }}>
                 {role.summary}
               </p>
               <div className="row-wrap mt-2">
@@ -96,7 +100,7 @@ export function RoleDetailSheet({
             className={innerTab === "outils" ? "is-active" : ""}
             onClick={() => setInnerTab("outils")}
           >
-            Outils & Horaires
+            Outils
           </button>
           <button
             type="button"
@@ -105,7 +109,7 @@ export function RoleDetailSheet({
             className={innerTab === "reunions" ? "is-active" : ""}
             onClick={() => setInnerTab("reunions")}
           >
-            Réunions & Points clés
+            Repères
           </button>
         </div>
 
