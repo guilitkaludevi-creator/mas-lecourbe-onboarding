@@ -76,7 +76,7 @@ export function AppShell({
         <aside className="sidebar" aria-label="Navigation principale">
           <div className="brand">
             <div className="brand-mark">
-              <img src="/icon.svg" alt="" />
+              <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />
             </div>
             <div className="brand-text">
               <strong>MAS Accueil</strong>
@@ -113,7 +113,7 @@ export function AppShell({
           <header className={`topbar ${scrolled ? "is-scrolled" : ""}`}>
             <div className="topbar-inner">
               <div className="mobile-brand">
-                <img src="/icon.svg" alt="" />
+                <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />
                 <span>MAS Accueil</span>
               </div>
 
