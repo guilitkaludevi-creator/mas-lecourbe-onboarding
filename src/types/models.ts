@@ -221,6 +221,23 @@ export interface MasQuiz {
   questions: QuizQuestion[];
 }
 
+export interface CaseQuiz extends MasQuiz {
+  caseId: string;
+  enabled: boolean;
+  sortOrder: number;
+  updatedAt?: unknown;
+}
+
+export interface NewcomerModulesConfig {
+  showWelcomeCard: boolean;
+  showMealCard: boolean;
+  showAppointments: boolean;
+  showMissions: boolean;
+  showTeamPrep: boolean;
+  showQuizzes: boolean;
+  show3DBackground: boolean;
+}
+
 export type QuizResultMap = Record<string, { score: number; total: number; bestPct: number }>;
 
 export interface UserProgress {
@@ -299,6 +316,7 @@ export interface OnboardingCase {
   candidateEmail?: string;
   linkedUid?: string;
   welcomeInfo?: WelcomeInfo;
+  enabledModules?: NewcomerModulesConfig;
   status: CaseStatus;
   notes: string;
   totalTasks: number;

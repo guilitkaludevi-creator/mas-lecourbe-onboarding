@@ -42,6 +42,7 @@ rules_version = '2';
 //   - candidateEmail: string (optional, '' or valid email <= 254 chars)
 //   - linkedUid: string (optional, 0..128 chars)
 //   - welcomeInfo: map (optional, exact keys: welcomerName, welcomerRole, arrivalTime, meetingPoint, welcomeMessage, mealTime, mealLocation, mealCompanions, mealNote; strings <= 120 except welcomeMessage <= 600 and mealNote <= 400)
+//   - enabledModules: map (optional, exact keys: showWelcomeCard, showMealCard, showAppointments, showMissions, showTeamPrep, showQuizzes, show3DBackground; all bool)
 //   - status: string enum ['planned', 'active', 'completed', 'archived'] (required)
 //   - notes: string (required, 0..1000 chars)
 //   - totalTasks: int (required, 0..500)
@@ -106,6 +107,20 @@ rules_version = '2';
 //   - createdByUid: string (required, immutable, 1..128 chars, == request.auth.uid on create)
 //   - updatedAt: timestamp (required, == request.time on write)
 //
+// Subcollection: onboarding_cases/{caseId}/quizzes/{quizId}
+// Document ID: Auto-generated or slug Firestore ID
+// Fields:
+//   - caseId: string (required, immutable, == caseId)
+//   - title: string (required, 1..120 chars)
+//   - shortTitle: string (required, 1..40 chars)
+//   - emoji: string (required, 1..12 chars)
+//   - accent: string (required, 1..20 chars)
+//   - description: string (required, 0..300 chars)
+//   - enabled: bool (required)
+//   - sortOrder: int (required, 0..100)
+//   - questions: list (required, <= 15 items; non-empty first element map with exact keys id, question, options, correctIndex, explanation)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
 // Collection: mas_contacts/{contactId}
 // Document ID: Auto-generated Firestore ID
 // Fields:
@@ -154,6 +169,7 @@ rules_version = '2';
 //   - onboarding_cases/{caseId}/tasks: orderBy('sortOrder', 'asc') -> staff or matched newcomer read (parent case must exist)
 //   - onboarding_cases/{caseId}/newcomer_tasks: orderBy('sortOrder', 'asc') -> staff or matched newcomer read (parent case must exist)
 //   - onboarding_cases/{caseId}/appointments: orderBy('date', 'asc') -> staff or matched newcomer read (parent case must exist)
+//   - onboarding_cases/{caseId}/quizzes: orderBy('sortOrder', 'asc') -> staff or matched newcomer read (parent case must exist)
 //   - mas_contacts: orderBy('sortOrder', 'asc') -> authenticated read
 //   - mas_documents: orderBy('updatedAt', 'desc') -> authenticated read
 //
@@ -323,6 +339,23 @@ service cloud.firestore {
         && isBoundedString(info.mealNote, 0, 400);
     }
 
+    function isValidNewcomerModules(m) {
+      let keys = [
+        'showWelcomeCard', 'showMealCard', 'showAppointments',
+        'showMissions', 'showTeamPrep', 'showQuizzes', 'show3DBackground'
+      ];
+      return m is map
+        && m.keys().hasAll(keys)
+        && m.keys().hasOnly(keys)
+        && m.showWelcomeCard is bool
+        && m.showMealCard is bool
+        && m.showAppointments is bool
+        && m.showMissions is bool
+        && m.showTeamPrep is bool
+        && m.showQuizzes is bool
+        && m.show3DBackground is bool;
+    }
+
     // ===============================================================
     // Domain Validators (invoked on BOTH create and update)
     // ===============================================================
@@ -372,8 +405,8 @@ service cloud.firestore {
         && hasOnlyAllowedFields([
           'fullName', 'jobRoleId', 'jobRoleTitle', 'unit', 'contractType',
           'startDate', 'tutorName', 'managerName', 'managerUid',
-          'candidateEmail', 'linkedUid', 'welcomeInfo', 'status',
-          'notes', 'totalTasks', 'doneTasks', 'blockedTasks',
+          'candidateEmail', 'linkedUid', 'welcomeInfo', 'enabledModules',
+          'status', 'notes', 'totalTasks', 'doneTasks', 'blockedTasks',
           'newcomerTotalTasks', 'newcomerDoneTasks',
           'createdByUid', 'createdAt', 'updatedAt'
         ])
@@ -395,6 +428,7 @@ service cloud.firestore {
             && (data.candidateEmail == '' || isValidEmail(data.candidateEmail))))
         && (!('linkedUid' in data) || isBoundedString(data.linkedUid, 0, 128))
         && (!('welcomeInfo' in data) || isValidWelcomeInfo(data.welcomeInfo))
+        && (!('enabledModules' in data) || isValidNewcomerModules(data.enabledModules))
         && data.status in ['planned', 'active', 'completed', 'archived']
         && isBoundedString(data.notes, 0, 1000)
         && data.totalTasks is int && data.totalTasks >= 0 && data.totalTasks <= 500
@@ -496,6 +530,38 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCaseQuiz(data, pathCaseId) {
+      let fields = [
+        'caseId', 'title', 'shortTitle', 'emoji', 'accent',
+        'description', 'enabled', 'sortOrder', 'questions', 'updatedAt'
+      ];
+      return hasRequiredFields(fields)
+        && hasOnlyAllowedFields(fields)
+        && data.caseId is string
+        && data.caseId == pathCaseId
+        && isBoundedString(data.title, 1, 120)
+        && isBoundedString(data.shortTitle, 1, 40)
+        && isBoundedString(data.emoji, 1, 12)
+        && isBoundedString(data.accent, 1, 20)
+        && isBoundedString(data.description, 0, 300)
+        && data.enabled is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100
+        && isValidList(data.questions, 15)
+        && (data.questions.size() == 0
+          || (data.questions[0] is map
+            && data.questions[0].keys().hasAll(['id', 'question', 'options', 'correctIndex', 'explanation'])
+            && data.questions[0].keys().hasOnly(['id', 'question', 'options', 'correctIndex', 'explanation'])
+            && isBoundedString(data.questions[0].id, 1, 64)
+            && isBoundedString(data.questions[0].question, 1, 400)
+            && isValidList(data.questions[0].options, 10)
+            && data.questions[0].options.size() >= 1
+            && data.questions[0].correctIndex is int
+            && data.questions[0].correctIndex >= 0
+            && data.questions[0].correctIndex < data.questions[0].options.size()
+            && isBoundedString(data.questions[0].explanation, 0, 500)))
+        && data.updatedAt is timestamp;
+    }
+
     function isValidContact(data) {
       return hasRequiredFields([
           'roleTitle', 'department', 'phone', 'email',
@@ -571,17 +637,22 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
 
-      allow create: if isOwner(userId)
-        && isValidUserProfile(request.resource.data, userId)
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && request.resource.data.email.lower() == request.auth.token.email.lower()
+      allow create: if isValidUserProfile(request.resource.data, userId)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && (
-          (request.resource.data.accessRole == 'nouvel_arrivant'
+          (isOwner(userId)
+            && 'email' in request.auth.token
+            && request.auth.token.email is string
+            && request.resource.data.email.lower() == request.auth.token.email.lower()
+            && (
+              (request.resource.data.accessRole == 'nouvel_arrivant'
+                && request.resource.data.intervenantDepartment == '')
+              || (isBootstrapAdmin() && request.resource.data.accessRole == 'admin')
+            ))
+          || (isCadreOrAdmin()
+            && request.resource.data.accessRole == 'nouvel_arrivant'
             && request.resource.data.intervenantDepartment == '')
-          || (isBootstrapAdmin() && request.resource.data.accessRole == 'admin')
         );
 
       allow update: if isValidUserProfile(request.resource.data, userId)
@@ -731,6 +802,25 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['status', 'updatedAt']))
           );
+
+        allow delete: if isCadreOrAdmin() && parentCaseExists(caseId);
+      }
+
+      // 4d. Case-scoped quizzes subcollection
+      match /quizzes/{quizId} {
+        allow read: if (isStaff() || isParentCaseNewcomer(caseId)) && parentCaseExists(caseId);
+
+        // Uses existsAfter so atomic writeBatch creation of case + quizzes succeeds
+        allow create: if isCadreOrAdmin()
+          && parentCaseExistsAfter(caseId)
+          && isValidCaseQuiz(request.resource.data, caseId)
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isCadreOrAdmin()
+          && parentCaseExists(caseId)
+          && isValidCaseQuiz(request.resource.data, caseId)
+          && areImmutableFieldsUnchanged(['caseId'])
+          && request.resource.data.updatedAt == request.time;
 
         allow delete: if isCadreOrAdmin() && parentCaseExists(caseId);
       }

@@ -1659,3 +1659,104 @@
   display: inline-block;
   flex-shrink: 0;
 }
+
+/* Translucent rotating 3D building backdrop behind HomePage */
+.ambient-3d-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.78;
+  mask-image: radial-gradient(ellipse 90% 84% at 50% 48%, #000 54%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 84% at 50% 48%, #000 54%, transparent 100%);
+}
+
+:root[data-theme="dark"] .ambient-3d-backdrop {
+  opacity: 0.85;
+}
+
+.home-with-3d {
+  position: relative;
+  z-index: 1;
+}
+
+.home-with-3d > .glass-strong,
+.home-with-3d .glass-panel {
+  background: color-mix(in srgb, var(--glass-surface) 78%, transparent);
+}
+
+.home-with-3d > .glass-strong {
+  background: color-mix(in srgb, var(--glass-surface-strong) 80%, transparent);
+}
+
+/* Apple iOS Toggle Switch */
+.ios-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 46px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.28);
+  border: 1px solid rgba(120, 120, 128, 0.2);
+  padding: 2px;
+  flex-shrink: 0;
+  transition: background-color 200ms var(--ease-apple);
+  cursor: pointer;
+}
+
+.ios-switch.is-on {
+  background: #34c759;
+  border-color: rgba(52, 199, 89, 0.45);
+}
+
+.ios-switch-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  transform: translateX(0);
+  transition: transform 220ms var(--ease-apple);
+}
+
+.ios-switch.is-on .ios-switch-thumb {
+  transform: translateX(18px);
+}
+
+/* Credentials handoff card */
+.credentials-box {
+  padding: 16px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.14), rgba(14, 165, 233, 0.12));
+  border: 1px solid rgba(16, 185, 129, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.credentials-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border-subtle);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  word-break: break-all;
+}
+
+/* Quiz editor card */
+.quiz-editor-card {
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--glass-chip);
+  border: 1px solid var(--glass-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

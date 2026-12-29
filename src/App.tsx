@@ -5,7 +5,7 @@ import type { User } from "firebase/auth";
 import { AppShell } from "./components/AppShell";
 import { GlobalSearchSheet } from "./components/GlobalSearchSheet";
 import { RoleDetailSheet } from "./components/RoleDetailSheet";
-import { NewArrivalSheet } from "./components/NewArrivalSheet";
+import { NewArrivalSheet, type CreateCaseOptions, type CreateCaseResult } from "./components/NewArrivalSheet";
 import { CaseDetailSheet } from "./components/CaseDetailSheet";
 import { AddDocumentSheet } from "./components/AddDocumentSheet";
 import { DocumentPreviewSheet } from "./components/DocumentPreviewSheet";
@@ -20,12 +20,19 @@ import { AccountPage } from "./pages/AccountPage";
 import { JOB_ROLES } from "./data/roles";
 import { DEFAULT_DOCUMENTS } from "./data/defaultDocuments";
 import {
+  DEFAULT_NEWCOMER_MODULES,
   buildDefaultAppointments,
+  buildDefaultCaseQuizzes,
   buildDemoData,
   buildNewcomerTasksForArrival,
   buildTasksForArrival,
 } from "./data/onboardingTemplates";
-import { ensureUserProfile, subscribeToAuth } from "./services/authService";
+import {
+  ensureUserProfile,
+  provisionNewcomerAccount,
+  sendNewcomerPasswordReset,
+  subscribeToAuth,
+} from "./services/authService";
 import {
   addAppointment,
   addCustomTask,
@@ -33,11 +40,13 @@ import {
   createDocument,
   createOnboardingCaseWithTasks,
   deleteAppointment,
+  deleteCaseQuiz,
   deleteDocument,
   deleteNewcomerTask,
   deleteOnboardingCaseWithTasks,
   deleteTask,
   fetchDocumentFileDataUrl,
+  resetCaseQuizzesToDefault,
   saveQuizScores,
   saveUserProgress,
   seedDefaultContactsIfEmpty,
@@ -45,6 +54,7 @@ import {
   seedDemoCasesIfEmpty,
   subscribeAllUsers,
   subscribeAppointments,
+  subscribeCaseQuizzes,
   subscribeCaseTasks,
   subscribeContacts,
   subscribeDocuments,
@@ -60,12 +70,14 @@ import {
   updateOwnJobRole,
   updateTaskStatusAndNote,
   updateUserAccessRole,
+  upsertCaseQuiz,
   type CreateCaseInput,
   type CreateDocumentInput,
 } from "./services/firestoreService";
 import type {
   AccessRole,
   AppointmentStatus,
+  CaseQuiz,
   MasContact,
   MasDocument,
   MilestoneKey,
@@ -164,12 +176,16 @@ export default function App() {
   const [demoAppointmentsByCase, setDemoAppointmentsByCase] = useState<Record<string, OnboardingAppointment[]>>(
     initialDemo.appointmentsByCase
   );
+  const [demoQuizzesByCase, setDemoQuizzesByCase] = useState<Record<string, CaseQuiz[]>>(
+    initialDemo.quizzesByCase
+  );
 
   // Live Firestore state
   const [liveCases, setLiveCases] = useState<OnboardingCase[]>([]);
   const [liveTasksByCase, setLiveTasksByCase] = useState<Record<string, OnboardingTask[]>>({});
   const [liveNewcomerTasksByCase, setLiveNewcomerTasksByCase] = useState<Record<string, NewcomerTask[]>>({});
   const [liveAppointmentsByCase, setLiveAppointmentsByCase] = useState<Record<string, OnboardingAppointment[]>>({});
+  const [liveQuizzesByCase, setLiveQuizzesByCase] = useState<Record<string, CaseQuiz[]>>({});
 
   // Sheets & UI state
   const [searchOpen, setSearchOpen] = useState(false);
@@ -218,6 +234,7 @@ export default function App() {
         setLiveTasksByCase({});
         setLiveNewcomerTasksByCase({});
         setLiveAppointmentsByCase({});
+        setLiveQuizzesByCase({});
         setLiveDocs([]);
         setContacts([]);
         return;
@@ -264,6 +281,25 @@ export default function App() {
     userProfile?.accessRole === "cadre" || userProfile?.accessRole === "admin";
   const isAdmin = userProfile?.accessRole === "admin";
 
+  // Strict role-based navigation: newcomers (and signed-out default) only see 5 tabs.
+  const canSeeAdminTabs = isCadreOrAdmin;
+  const canSeeTracker = isStaff;
+  const allowedTabs = useMemo<NavTab[]>(() => {
+    if (isCadreOrAdmin) {
+      return ["accueil", "parcours", "metiers", "outils", "bdpm", "documents", "suivi", "compte"];
+    }
+    if (userProfile?.accessRole === "intervenant") {
+      return ["accueil", "parcours", "outils", "documents", "suivi", "compte"];
+    }
+    return ["accueil", "parcours", "outils", "documents", "compte"];
+  }, [isCadreOrAdmin, userProfile?.accessRole]);
+
+  useEffect(() => {
+    if (!allowedTabs.includes(activeTab)) {
+      setActiveTab("accueil");
+    }
+  }, [allowedTabs, activeTab]);
+
   // Onboarding cases subscription: ALL for staff, OWN (linkedUid / verified email) for newcomers
   useEffect(() => {
     if (!authUser) {
@@ -289,6 +325,7 @@ export default function App() {
       setLiveTasksByCase({});
       setLiveNewcomerTasksByCase({});
       setLiveAppointmentsByCase({});
+      setLiveQuizzesByCase({});
       return;
     }
     const unsubs: Array<() => void> = [];
@@ -306,6 +343,11 @@ export default function App() {
       unsubs.push(
         subscribeAppointments(c.id, (appts) => {
           setLiveAppointmentsByCase((prev) => ({ ...prev, [c.id]: appts }));
+        })
+      );
+      unsubs.push(
+        subscribeCaseQuizzes(c.id, (quizzes) => {
+          setLiveQuizzesByCase((prev) => ({ ...prev, [c.id]: quizzes }));
         })
       );
     }
@@ -330,6 +372,7 @@ export default function App() {
   const tasksByCase = useLiveNewcomer ? liveTasksByCase : demoTasksByCase;
   const newcomerTasksByCase = useLiveNewcomer ? liveNewcomerTasksByCase : demoNewcomerTasksByCase;
   const appointmentsByCase = useLiveNewcomer ? liveAppointmentsByCase : demoAppointmentsByCase;
+  const quizzesByCase = useLiveNewcomer ? liveQuizzesByCase : demoQuizzesByCase;
   const documents = useLiveDocs ? liveDocs : demoDocs;
 
   const canCreateCase = useLiveTracker ? isCadreOrAdmin : !authUser;
@@ -462,7 +505,10 @@ export default function App() {
   };
 
   // Onboarding case handlers
-  const handleCreateCase = async (input: CreateCaseInput) => {
+  const handleCreateCase = async (
+    input: CreateCaseInput,
+    options?: CreateCaseOptions
+  ): Promise<CreateCaseResult> => {
     const generated = buildTasksForArrival(input.jobRoleId, input.contractType, input.startDate);
     const newcomerGenerated = buildNewcomerTasksForArrival(
       input.jobRoleId,
@@ -475,31 +521,56 @@ export default function App() {
       input.managerName || "Cadre d'accueil",
       input.tutorName || "Tuteur·rice"
     );
+    const selectedQuizzes = input.quizzes ?? buildDefaultCaseQuizzes();
 
     if (useLiveTracker && authUser) {
+      let provisioned: { email: string; password: string } | undefined;
+      let linkedUid = "";
+      if (options?.createAccount && input.candidateEmail && options.tempPassword) {
+        const created = await provisionNewcomerAccount({
+          email: input.candidateEmail,
+          password: options.tempPassword,
+          displayName: input.fullName,
+          jobRoleId: input.jobRoleId,
+        });
+        linkedUid = created.uid;
+        provisioned = { email: created.email, password: options.tempPassword };
+      }
+
       const newId = await createOnboardingCaseWithTasks(
-        input,
+        {
+          ...input,
+          linkedUid,
+          enabledModules: input.enabledModules || { ...DEFAULT_NEWCOMER_MODULES },
+        },
         generated,
         authUser.uid,
         newcomerGenerated,
-        defaultAppts
+        defaultAppts,
+        selectedQuizzes
       );
       setOpenCaseId(newId);
       setActiveTab("suivi");
-      showToast(`Dossier créé (${generated.length} tâches équipes + ${newcomerGenerated.length} missions).`);
-      return;
+      showToast(
+        provisioned
+          ? `Espace créé avec identifiants pour ${provisioned.email} !`
+          : `Dossier créé (${generated.length} tâches + ${newcomerGenerated.length} missions).`
+      );
+      return { caseId: newId, provisioned };
     }
 
     const caseId = `demo-${Date.now()}`;
     const mappedTasks: OnboardingTask[] = generated.map((t, idx) => ({ ...t, id: `${caseId}-t-${idx + 1}`, caseId }));
     const mappedNewcomer: NewcomerTask[] = newcomerGenerated.map((nt, idx) => ({ ...nt, id: `${caseId}-nt-${idx + 1}`, caseId }));
     const mappedAppts: OnboardingAppointment[] = defaultAppts.map((a, idx) => ({ ...a, id: `${caseId}-a-${idx + 1}`, caseId }));
+    const mappedQuizzes: CaseQuiz[] = selectedQuizzes.map((q, idx) => ({ ...q, id: `${caseId}-q-${idx + 1}`, caseId }));
     const newCase: OnboardingCase = {
       id: caseId,
       fullName: input.fullName,
       candidateEmail: input.candidateEmail || "",
       linkedUid: "",
       welcomeInfo: input.welcomeInfo,
+      enabledModules: input.enabledModules || { ...DEFAULT_NEWCOMER_MODULES },
       jobRoleId: input.jobRoleId,
       jobRoleTitle: input.jobRoleTitle,
       unit: input.unit,
@@ -521,22 +592,125 @@ export default function App() {
     setDemoTasksByCase((prev) => ({ ...prev, [caseId]: mappedTasks }));
     setDemoNewcomerTasksByCase((prev) => ({ ...prev, [caseId]: mappedNewcomer }));
     setDemoAppointmentsByCase((prev) => ({ ...prev, [caseId]: mappedAppts }));
+    setDemoQuizzesByCase((prev) => ({ ...prev, [caseId]: mappedQuizzes }));
     setOpenCaseId(caseId);
     setActiveTab("suivi");
-    showToast(`Aperçu créé en local (${generated.length} tâches + ${mappedNewcomer.length} missions).`);
+    showToast(`Aperçu créé en local (${generated.length} tâches + ${mappedQuizzes.length} quiz).`);
+    return {
+      caseId,
+      provisioned:
+        options?.createAccount && input.candidateEmail && options.tempPassword
+          ? { email: input.candidateEmail, password: options.tempPassword }
+          : undefined,
+    };
   };
 
   const handleUpdateCase = async (
     caseId: string,
-    patch: Partial<Pick<OnboardingCase, "candidateEmail" | "welcomeInfo" | "tutorName" | "managerName">>
+    patch: Partial<
+      Pick<
+        OnboardingCase,
+        "candidateEmail" | "welcomeInfo" | "tutorName" | "managerName" | "enabledModules"
+      >
+    >
   ) => {
     if (useLiveTracker) {
       await updateOnboardingCase(caseId, patch);
-      showToast("Informations d'accueil enregistrées.");
+      showToast(
+        patch.enabledModules ? "Modules de l'espace mis à jour." : "Informations d'accueil enregistrées."
+      );
       return;
     }
     setDemoCases((prev) => prev.map((c) => (c.id === caseId ? { ...c, ...patch } : c)));
-    showToast("Informations d'accueil mises à jour (aperçu).");
+    showToast("Informations mises à jour (aperçu).");
+  };
+
+  // Case Quiz handlers
+  const handleUpsertCaseQuiz = async (
+    caseId: string,
+    quiz: Omit<CaseQuiz, "id" | "caseId" | "updatedAt">,
+    quizId?: string
+  ) => {
+    if (useLiveTracker) {
+      await upsertCaseQuiz(caseId, quiz, quizId);
+      showToast("Quiz enregistré.");
+      return;
+    }
+    const targetId = quizId || `${caseId}-q-${Date.now()}`;
+    setDemoQuizzesByCase((prev) => {
+      const list = prev[caseId] || [];
+      const exists = list.some((q) => q.id === targetId);
+      const nextItem: CaseQuiz = { ...quiz, id: targetId, caseId };
+      return {
+        ...prev,
+        [caseId]: exists ? list.map((q) => (q.id === targetId ? nextItem : q)) : [...list, nextItem],
+      };
+    });
+    showToast("Quiz enregistré (aperçu).");
+  };
+
+  const handleDeleteCaseQuiz = async (caseId: string, quizId: string) => {
+    if (useLiveTracker) {
+      await deleteCaseQuiz(caseId, quizId);
+      showToast("Quiz supprimé.");
+      return;
+    }
+    setDemoQuizzesByCase((prev) => ({
+      ...prev,
+      [caseId]: (prev[caseId] || []).filter((q) => q.id !== quizId),
+    }));
+  };
+
+  const handleResetCaseQuizzes = async (caseId: string) => {
+    if (useLiveTracker) {
+      await resetCaseQuizzesToDefault(caseId);
+      showToast("Quiz réinitialisés avec les modèles MAS.");
+      return;
+    }
+    setDemoQuizzesByCase((prev) => ({
+      ...prev,
+      [caseId]: buildDefaultCaseQuizzes().map((q, idx) => ({
+        ...q,
+        id: `${caseId}-q-reset-${idx + 1}`,
+        caseId,
+      })),
+    }));
+    showToast("Quiz réinitialisés (aperçu).");
+  };
+
+  // Account provisioning & password reset handlers
+  const handleProvisionNewcomerAccess = async (
+    caseId: string,
+    email: string,
+    password: string
+  ): Promise<{ uid: string; email: string; password: string }> => {
+    const targetCase = cases.find((c) => c.id === caseId);
+    if (!useLiveTracker) {
+      setDemoCases((prev) =>
+        prev.map((c) =>
+          c.id === caseId ? { ...c, candidateEmail: email, linkedUid: "demo-uid" } : c
+        )
+      );
+      showToast("Mode aperçu : connectez-vous en Admin pour créer le vrai compte.");
+      return { uid: "demo-uid", email, password };
+    }
+    const created = await provisionNewcomerAccount({
+      email,
+      password,
+      displayName: targetCase?.fullName || email.split("@")[0] || "Nouvel arrivant",
+      jobRoleId: targetCase?.jobRoleId || "as-aes-amp",
+    });
+    await updateOnboardingCase(caseId, {
+      candidateEmail: created.email,
+      linkedUid: created.uid,
+    });
+    showToast(`Compte créé et relié pour ${created.email} !`);
+    return { uid: created.uid, email: created.email, password };
+  };
+
+  const handleSendPasswordReset = async (email: string) => {
+    await sendNewcomerPasswordReset(email);
+    showToast(`Email de réinitialisation envoyé à ${email}.`);
   };
 
   const handleUpdateTask = async (
@@ -812,10 +986,18 @@ export default function App() {
 
   const openRole = JOB_ROLES.find((r) => r.id === openRoleId) || null;
   const openCase = cases.find((c) => c.id === openCaseId) || null;
+  const primaryNewcomerCase =
+    cases.find((c) => c.id === selectedNewcomerCaseId) ||
+    cases.find((c) => c.status !== "archived") ||
+    null;
+  const showHome3DBackground = canSeeAdminTabs
+    ? true
+    : (primaryNewcomerCase?.enabledModules?.show3DBackground ?? true);
 
   return (
     <AppShell
       activeTab={activeTab}
+      allowedTabs={allowedTabs}
       onSelectTab={setActiveTab}
       theme={theme}
       onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
@@ -833,10 +1015,16 @@ export default function App() {
         >
           {activeTab === "accueil" && (
             <HomePage
+              theme={theme}
               selectedRoleId={selectedRoleId}
               onSelectRoleId={handleSelectRoleId}
               checkedItems={checkedItems}
               cases={cases}
+              primaryNewcomerCase={primaryNewcomerCase}
+              documentsCount={documents.length}
+              canSeeAdminTabs={canSeeAdminTabs}
+              canSeeTracker={canSeeTracker}
+              show3DBackground={showHome3DBackground}
               onOpenRole={(id) => setOpenRoleId(id)}
               onNavigate={setActiveTab}
             />
@@ -852,6 +1040,7 @@ export default function App() {
               tasksByCase={tasksByCase}
               newcomerTasksByCase={newcomerTasksByCase}
               appointmentsByCase={appointmentsByCase}
+              quizzesByCase={quizzesByCase}
               quizScores={quizScores}
               onSaveQuizScore={handleSaveQuizScore}
               onToggleNewcomerTask={handleToggleNewcomerTask}
@@ -862,7 +1051,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "metiers" && (
+          {activeTab === "metiers" && canSeeAdminTabs && (
             <RolesPage
               checkedItems={checkedItems}
               onOpenRole={(id) => setOpenRoleId(id)}
@@ -873,7 +1062,7 @@ export default function App() {
             <ToolkitPage contacts={contacts} isLiveSync={Boolean(authUser)} />
           )}
 
-          {activeTab === "bdpm" && <BdpmPanel />}
+          {activeTab === "bdpm" && canSeeAdminTabs && <BdpmPanel />}
 
           {activeTab === "documents" && (
             <DocumentsPage
@@ -889,7 +1078,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "suivi" && (
+          {activeTab === "suivi" && canSeeTracker && (
             <TrackerPage
               cases={cases}
               tasksByCase={tasksByCase}
@@ -934,6 +1123,8 @@ export default function App() {
         onClose={() => setSearchOpen(false)}
         cases={cases}
         documents={documents}
+        canSeeAdminTabs={canSeeAdminTabs}
+        canSeeTracker={canSeeTracker}
         onOpenRole={(id) => setOpenRoleId(id)}
         onOpenCase={(id) => {
           setActiveTab("suivi");
@@ -961,6 +1152,7 @@ export default function App() {
       <NewArrivalSheet
         open={newArrivalOpen}
         defaultRoleId={newArrivalDefaultRole}
+        isLiveSync={useLiveTracker}
         onClose={() => setNewArrivalOpen(false)}
         onSubmit={handleCreateCase}
       />
@@ -970,6 +1162,8 @@ export default function App() {
         tasks={openCase ? tasksByCase[openCase.id] || [] : []}
         newcomerTasks={openCase ? newcomerTasksByCase[openCase.id] || [] : []}
         appointments={openCase ? appointmentsByCase[openCase.id] || [] : []}
+        quizzes={openCase ? quizzesByCase[openCase.id] || [] : []}
+        isLiveSync={useLiveTracker}
         canManage={canCreateCase}
         canUpdateTask={canUpdateTask}
         onUpdateCase={handleUpdateCase}
@@ -982,6 +1176,11 @@ export default function App() {
         onAddAppointment={handleAddAppointment}
         onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
         onDeleteAppointment={handleDeleteAppointment}
+        onUpsertQuiz={handleUpsertCaseQuiz}
+        onDeleteQuiz={handleDeleteCaseQuiz}
+        onResetQuizzes={handleResetCaseQuizzes}
+        onProvisionAccount={handleProvisionNewcomerAccess}
+        onSendPasswordReset={handleSendPasswordReset}
         onDeleteCase={handleDeleteCase}
         onOpenNewcomerPreview={(id) => {
           setSelectedNewcomerCaseId(id);

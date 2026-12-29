@@ -1,10 +1,23 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, CalendarPlus, Check, Plus, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  CalendarPlus,
+  Check,
+  Copy,
+  KeyRound,
+  Mail,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { GlassSheet } from "./GlassSheet";
 import { DualProgressRings } from "./DualProgressRings";
 import { CelebrationBurst, triggerHaptic } from "./CelebrationBurst";
 import { InfoTip } from "./InfoTip";
 import {
+  DEFAULT_NEWCOMER_MODULES,
   MILESTONE_OFFSETS,
   NEWCOMER_CATEGORY_META,
   STAKEHOLDERS,
@@ -12,14 +25,18 @@ import {
   addDaysISO,
   buildDefaultWelcomeInfo,
 } from "../data/onboardingTemplates";
+import { buildWelcomeEmailDraft, generateTempPassword } from "../services/authService";
 import type {
   AppointmentStatus,
+  CaseQuiz,
   MilestoneKey,
+  NewcomerModulesConfig,
   NewcomerTask,
   NewcomerTaskCategory,
   OnboardingAppointment,
   OnboardingCase,
   OnboardingTask,
+  QuizQuestion,
   StakeholderKey,
   TaskStatus,
   WelcomeInfo,
@@ -30,11 +47,18 @@ interface CaseDetailSheetProps {
   tasks: OnboardingTask[];
   newcomerTasks: NewcomerTask[];
   appointments: OnboardingAppointment[];
+  quizzes: CaseQuiz[];
+  isLiveSync: boolean;
   canManage: boolean;
   canUpdateTask: (task: OnboardingTask) => boolean;
   onUpdateCase: (
     caseId: string,
-    patch: Partial<Pick<OnboardingCase, "candidateEmail" | "welcomeInfo" | "tutorName" | "managerName">>
+    patch: Partial<
+      Pick<
+        OnboardingCase,
+        "candidateEmail" | "welcomeInfo" | "tutorName" | "managerName" | "enabledModules"
+      >
+    >
   ) => Promise<void>;
   onUpdateTask: (
     caseId: string,
@@ -93,6 +117,19 @@ interface CaseDetailSheetProps {
     status: AppointmentStatus
   ) => Promise<void>;
   onDeleteAppointment: (caseId: string, apptId: string) => Promise<void>;
+  onUpsertQuiz: (
+    caseId: string,
+    quiz: Omit<CaseQuiz, "id" | "caseId" | "updatedAt">,
+    quizId?: string
+  ) => Promise<void>;
+  onDeleteQuiz: (caseId: string, quizId: string) => Promise<void>;
+  onResetQuizzes: (caseId: string) => Promise<void>;
+  onProvisionAccount: (
+    caseId: string,
+    email: string,
+    password: string
+  ) => Promise<{ uid: string; email: string; password: string }>;
+  onSendPasswordReset: (email: string) => Promise<void>;
   onDeleteCase: (caseId: string) => Promise<void>;
   onOpenNewcomerPreview: (caseId: string) => void;
   onClose: () => void;
@@ -112,13 +149,47 @@ const APPT_STATUS_LABELS: Record<AppointmentStatus, string> = {
   cancelled: "Annulé",
 };
 
+const MODULE_LABELS: Array<{ key: keyof NewcomerModulesConfig; label: string; hint: string }> = [
+  { key: "showWelcomeCard", label: "Qui vous accueille", hint: "Carte contact cadre & horaire J0" },
+  { key: "showMealCard", label: "Temps de repas", hint: "Horaire, lieu et convives" },
+  { key: "showAppointments", label: "Mes rendez-vous", hint: "Points de retour planifiés" },
+  { key: "showMissions", label: "Mes missions", hint: "Tâches d'arrivée à valider" },
+  { key: "showTeamPrep", label: "Préparation des équipes", hint: "Avancement RH, DSI, Logistique…" },
+  { key: "showQuizzes", label: "Quiz découverte", hint: "Mini-quiz interactifs MAS" },
+  { key: "show3DBackground", label: "Plan 3D en fond d'accueil", hint: "Bâtiment translucide en rotation" },
+];
+
+const QUIZ_ACCENTS = ["#0ea5e9", "#10b981", "#6366f1", "#f59e0b", "#ec4899", "#0d9488"];
 const MILESTONES: MilestoneKey[] = ["J-15", "J-7", "J-1", "J0", "J+7", "J+30", "J+60"];
+
+function emptyQuizDraft(nextOrder: number): Omit<CaseQuiz, "id" | "caseId" | "updatedAt"> {
+  return {
+    title: "",
+    shortTitle: "",
+    emoji: "🎯",
+    accent: "#0ea5e9",
+    description: "",
+    enabled: true,
+    sortOrder: nextOrder,
+    questions: [
+      {
+        id: `q-${Date.now()}`,
+        question: "",
+        options: ["", "", "", ""],
+        correctIndex: 0,
+        explanation: "",
+      },
+    ],
+  };
+}
 
 export function CaseDetailSheet({
   onboardingCase,
   tasks,
   newcomerTasks,
   appointments,
+  quizzes,
+  isLiveSync,
   canManage,
   canUpdateTask,
   onUpdateCase,
@@ -131,11 +202,18 @@ export function CaseDetailSheet({
   onAddAppointment,
   onUpdateAppointmentStatus,
   onDeleteAppointment,
+  onUpsertQuiz,
+  onDeleteQuiz,
+  onResetQuizzes,
+  onProvisionAccount,
+  onSendPasswordReset,
   onDeleteCase,
   onOpenNewcomerPreview,
   onClose,
 }: CaseDetailSheetProps) {
-  const [innerTab, setInnerTab] = useState<"equipes" | "accueilli" | "rdv" | "repas">("equipes");
+  const [innerTab, setInnerTab] = useState<"equipes" | "accueilli" | "rdv" | "quiz" | "repas">(
+    "equipes"
+  );
   const [stakeholderFilter, setStakeholderFilter] = useState<StakeholderKey | "ALL">("ALL");
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -166,14 +244,35 @@ export function CaseDetailSheet({
   const [aTopic, setATopic] = useState("");
   const [aLinkedTask, setALinkedTask] = useState("");
 
-  // Welcome / Meal edit state
+  // Welcome / Meal / Access state
   const [emailDraft, setEmailDraft] = useState("");
   const [welcomeDraft, setWelcomeDraft] = useState<WelcomeInfo | null>(null);
+  const [provisionEmail, setProvisionEmail] = useState("");
+  const [provisionPwd, setProvisionPwd] = useState(() => generateTempPassword());
+  const [provisioning, setProvisioning] = useState(false);
+  const [provisionError, setProvisionError] = useState<string | null>(null);
+  const [provisionedCreds, setProvisionedCreds] = useState<{ email: string; password: string } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
+
+  // Quiz editor state
+  const [editingQuizId, setEditingQuizId] = useState<string | "new" | null>(null);
+  const [quizDraft, setQuizDraft] = useState<Omit<CaseQuiz, "id" | "caseId" | "updatedAt"> | null>(
+    null
+  );
+  const [quizError, setQuizError] = useState<string | null>(null);
+  const [savingQuiz, setSavingQuiz] = useState(false);
 
   useEffect(() => {
     if (!onboardingCase) return;
     setInnerTab("equipes");
     setEmailDraft(onboardingCase.candidateEmail || "");
+    setProvisionEmail(onboardingCase.candidateEmail || "");
+    setProvisionPwd(generateTempPassword());
+    setProvisionError(null);
+    setProvisionedCreds(null);
+    setEditingQuizId(null);
+    setQuizDraft(null);
+    setQuizError(null);
     setWelcomeDraft(
       onboardingCase.welcomeInfo ||
         buildDefaultWelcomeInfo(
@@ -188,6 +287,7 @@ export function CaseDetailSheet({
 
   if (!onboardingCase) return null;
 
+  const modules: NewcomerModulesConfig = onboardingCase.enabledModules || DEFAULT_NEWCOMER_MODULES;
   const doneCount = tasks.filter((t) => t.status === "done").length;
   const blockedCount = tasks.filter((t) => t.status === "blocked").length;
   const teamPct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
@@ -200,6 +300,12 @@ export function CaseDetailSheet({
   );
 
   const todayISO = new Date().toISOString().slice(0, 10);
+
+  const handleToggleModule = (key: keyof NewcomerModulesConfig) => {
+    if (!canManage) return;
+    const next: NewcomerModulesConfig = { ...modules, [key]: !modules[key] };
+    void onUpdateCase(onboardingCase.id, { enabledModules: next });
+  };
 
   const handleAddTeamTask = async (e: FormEvent) => {
     e.preventDefault();
@@ -264,6 +370,140 @@ export function CaseDetailSheet({
     setALinkedTask(missionTitle);
   };
 
+  const startEditQuiz = (q: CaseQuiz) => {
+    setEditingQuizId(q.id);
+    setQuizError(null);
+    setQuizDraft({
+      title: q.title,
+      shortTitle: q.shortTitle,
+      emoji: q.emoji,
+      accent: q.accent,
+      description: q.description,
+      enabled: q.enabled,
+      sortOrder: q.sortOrder,
+      questions: q.questions.map((item) => ({ ...item, options: [...item.options] })),
+    });
+  };
+
+  const startNewQuiz = () => {
+    setEditingQuizId("new");
+    setQuizError(null);
+    setQuizDraft(emptyQuizDraft(quizzes.length + 1));
+  };
+
+  const updateQuestion = (qIdx: number, patch: Partial<QuizQuestion>) => {
+    if (!quizDraft) return;
+    const nextQuestions = quizDraft.questions.map((item, i) =>
+      i === qIdx ? { ...item, ...patch } : item
+    );
+    setQuizDraft({ ...quizDraft, questions: nextQuestions });
+  };
+
+  const updateOption = (qIdx: number, oIdx: number, value: string) => {
+    if (!quizDraft) return;
+    const nextQuestions = quizDraft.questions.map((item, i) => {
+      if (i !== qIdx) return item;
+      const nextOpts = item.options.map((opt, j) => (j === oIdx ? value : opt));
+      return { ...item, options: nextOpts };
+    });
+    setQuizDraft({ ...quizDraft, questions: nextQuestions });
+  };
+
+  const handleSaveQuiz = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!quizDraft) return;
+    setQuizError(null);
+    if (!quizDraft.title.trim()) {
+      setQuizError("Veuillez donner un titre au quiz.");
+      return;
+    }
+    const cleanQuestions = quizDraft.questions
+      .filter((q) => q.question.trim())
+      .map((q, idx) => {
+        const cleanOpts = q.options.map((o) => o.trim()).filter(Boolean);
+        return {
+          id: q.id || `q-${Date.now()}-${idx}`,
+          question: q.question.trim(),
+          options: cleanOpts.length >= 2 ? cleanOpts : ["Oui", "Non"],
+          correctIndex: Math.min(Math.max(0, q.correctIndex), Math.max(0, cleanOpts.length - 1)),
+          explanation: q.explanation.trim(),
+        };
+      });
+    if (cleanQuestions.length === 0) {
+      setQuizError("Ajoutez au moins une question avec un intitulé.");
+      return;
+    }
+    setSavingQuiz(true);
+    try {
+      await onUpsertQuiz(
+        onboardingCase.id,
+        {
+          ...quizDraft,
+          title: quizDraft.title.trim(),
+          shortTitle: quizDraft.shortTitle.trim() || quizDraft.title.trim().slice(0, 16),
+          questions: cleanQuestions,
+        },
+        editingQuizId === "new" ? undefined : editingQuizId || undefined
+      );
+      setEditingQuizId(null);
+      setQuizDraft(null);
+    } catch (err: unknown) {
+      setQuizError(err instanceof Error ? err.message : "Erreur lors de l'enregistrement du quiz.");
+    } finally {
+      setSavingQuiz(false);
+    }
+  };
+
+  const handleProvision = async (e: FormEvent) => {
+    e.preventDefault();
+    setProvisionError(null);
+    if (!provisionEmail.trim()) {
+      setProvisionError("Veuillez saisir une adresse email.");
+      return;
+    }
+    if (provisionPwd.trim().length < 6) {
+      setProvisionError("Le mot de passe temporaire doit contenir au moins 6 caractères.");
+      return;
+    }
+    setProvisioning(true);
+    try {
+      const res = await onProvisionAccount(
+        onboardingCase.id,
+        provisionEmail.trim().toLowerCase(),
+        provisionPwd.trim()
+      );
+      setEmailDraft(res.email);
+      setProvisionedCreds({ email: res.email, password: res.password });
+    } catch (err: unknown) {
+      setProvisionError(
+        err instanceof Error ? err.message : "Impossible de créer les identifiants."
+      );
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const currentWelcome =
+    welcomeDraft ||
+    onboardingCase.welcomeInfo ||
+    buildDefaultWelcomeInfo(
+      onboardingCase.managerName,
+      onboardingCase.tutorName,
+      onboardingCase.unit
+    );
+
+  const welcomeMailDraft =
+    provisionedCreds || onboardingCase.candidateEmail
+      ? buildWelcomeEmailDraft({
+          fullName: onboardingCase.fullName,
+          email: provisionedCreds?.email || onboardingCase.candidateEmail || "",
+          password: provisionedCreds?.password,
+          startDate: onboardingCase.startDate,
+          arrivalTime: currentWelcome.arrivalTime,
+          meetingPoint: currentWelcome.meetingPoint,
+        })
+      : null;
+
   return (
     <GlassSheet
       open={Boolean(onboardingCase)}
@@ -274,7 +514,9 @@ export function CaseDetailSheet({
       headerExtra={
         <div className="muted small mt-1">
           {onboardingCase.jobRoleTitle} · J0 :{" "}
-          <strong>{new Date(`${onboardingCase.startDate}T12:00:00`).toLocaleDateString("fr-FR")}</strong>
+          <strong>
+            {new Date(`${onboardingCase.startDate}T12:00:00`).toLocaleDateString("fr-FR")}
+          </strong>
         </div>
       }
     >
@@ -286,13 +528,19 @@ export function CaseDetailSheet({
             <div style={{ flex: "1 1 200px", minWidth: 0 }}>
               <div className="ring-legend">
                 <div className="row" style={{ gap: 7 }}>
-                  <span className="ring-legend-dot" style={{ background: "linear-gradient(135deg,#0a84ff,#10b981)" }} />
+                  <span
+                    className="ring-legend-dot"
+                    style={{ background: "linear-gradient(135deg,#0a84ff,#10b981)" }}
+                  />
                   <span>
                     <strong>Accueilli :</strong> {nDone}/{newcomerTasks.length} ({nPct}%)
                   </span>
                 </div>
                 <div className="row" style={{ gap: 7 }}>
-                  <span className="ring-legend-dot" style={{ background: "linear-gradient(135deg,#6366f1,#38bdf8)" }} />
+                  <span
+                    className="ring-legend-dot"
+                    style={{ background: "linear-gradient(135deg,#6366f1,#38bdf8)" }}
+                  />
                   <span>
                     <strong>Équipes :</strong> {doneCount}/{tasks.length} ({teamPct}%)
                   </span>
@@ -336,7 +584,7 @@ export function CaseDetailSheet({
           </div>
         </div>
 
-        {/* 4-tab Segmented Control */}
+        {/* 5-tab Segmented Control */}
         <div className="segmented" role="tablist" aria-label="Gestion du dossier">
           <button type="button" className={innerTab === "equipes" ? "is-active" : ""} onClick={() => setInnerTab("equipes")}>
             Équipes
@@ -347,8 +595,11 @@ export function CaseDetailSheet({
           <button type="button" className={innerTab === "rdv" ? "is-active" : ""} onClick={() => setInnerTab("rdv")}>
             RDV ({appointments.length})
           </button>
+          <button type="button" className={innerTab === "quiz" ? "is-active" : ""} onClick={() => setInnerTab("quiz")}>
+            Quiz
+          </button>
           <button type="button" className={innerTab === "repas" ? "is-active" : ""} onClick={() => setInnerTab("repas")}>
-            Accueil
+            Accès
           </button>
         </div>
 
@@ -666,60 +917,534 @@ export function CaseDetailSheet({
           </div>
         )}
 
-        {/* TAB 4: Accueil & Repas settings */}
-        {innerTab === "repas" && welcomeDraft && (
-          <form
-            className="glass-panel stack-sm"
-            style={{ padding: 16 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void onUpdateCase(onboardingCase.id, {
-                candidateEmail: emailDraft.trim().toLowerCase(),
-                welcomeInfo: welcomeDraft,
-              });
-            }}
-          >
-            <strong style={{ fontSize: 15 }}>Infos visibles par l'accueilli</strong>
-            <div className="field">
-              <label htmlFor="edit-email">Email lié à son compte</label>
-              <input id="edit-email" type="email" className="input" value={emailDraft} onChange={(e) => setEmailDraft(e.target.value)} placeholder="p.nom@fondation-sjd.fr" />
+        {/* TAB 4: Quiz & Modules modulables */}
+        {innerTab === "quiz" && (
+          <div className="stack">
+            {/* Modules Toggles */}
+            <div className="glass-panel stack-sm" style={{ padding: 14 }}>
+              <strong style={{ fontSize: 15 }}>Modules visibles par l'accueilli</strong>
+              <span className="muted small">
+                Activez ou masquez librement chaque bloc de son espace personnel.
+              </span>
+              <div className="stack-sm mt-1">
+                {MODULE_LABELS.map((item) => {
+                  const isOn = modules[item.key];
+                  return (
+                    <div
+                      key={item.key}
+                      className="row-between"
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: 12,
+                        background: "var(--glass-chip)",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ fontSize: 13.5, display: "block" }}>{item.label}</strong>
+                        <span className="muted small">{item.hint}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canManage}
+                        className={`ios-switch ${isOn ? "is-on" : ""}`}
+                        role="switch"
+                        aria-checked={isOn}
+                        aria-label={item.label}
+                        onClick={() => handleToggleModule(item.key)}
+                      >
+                        <span className="ios-switch-thumb" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="form-grid cols-2">
-              <div className="field">
-                <label htmlFor="edit-wname">Qui l'accueille</label>
-                <input id="edit-wname" className="input" value={welcomeDraft.welcomerName} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, welcomerName: e.target.value })} />
+
+            {/* Quiz List / Inline Editor */}
+            <div className="glass-panel stack-sm" style={{ padding: 14 }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+                <strong style={{ fontSize: 15 }}>Quiz personnalisés ({quizzes.length})</strong>
+                {canManage && !quizDraft && (
+                  <div className="row-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-glass btn-sm"
+                      onClick={() => {
+                        if (window.confirm("Réinitialiser avec les 4 quiz MAS par défaut ?")) {
+                          void onResetQuizzes(onboardingCase.id);
+                        }
+                      }}
+                    >
+                      <RotateCcw size={13} /> Modèles MAS
+                    </button>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={startNewQuiz}>
+                      <Plus size={14} /> Quiz
+                    </button>
+                  </div>
+                )}
               </div>
-              <div className="field">
-                <label htmlFor="edit-wtime">Heure d'arrivée</label>
-                <input id="edit-wtime" className="input" value={welcomeDraft.arrivalTime} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, arrivalTime: e.target.value })} />
+
+              {quizDraft ? (
+                <form className="stack-sm mt-1" onSubmit={handleSaveQuiz}>
+                  <div className="form-grid cols-2">
+                    <div className="field">
+                      <label>Titre du quiz</label>
+                      <input
+                        className="input"
+                        placeholder="Ex : Repères Unité 1"
+                        value={quizDraft.title}
+                        onChange={(e) => setQuizDraft({ ...quizDraft, title: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Titre court</label>
+                      <input
+                        className="input"
+                        placeholder="Ex : Unité 1"
+                        value={quizDraft.shortTitle}
+                        onChange={(e) => setQuizDraft({ ...quizDraft, shortTitle: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="form-grid cols-2">
+                    <div className="field">
+                      <label>Emoji</label>
+                      <input
+                        className="input"
+                        value={quizDraft.emoji}
+                        maxLength={4}
+                        onChange={(e) => setQuizDraft({ ...quizDraft, emoji: e.target.value })}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Couleur</label>
+                      <div className="row-wrap" style={{ paddingTop: 6 }}>
+                        {QUIZ_ACCENTS.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            aria-label={`Couleur ${hex}`}
+                            onClick={() => setQuizDraft({ ...quizDraft, accent: hex })}
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: "50%",
+                              background: hex,
+                              border:
+                                quizDraft.accent === hex
+                                  ? "3px solid var(--text-primary)"
+                                  : "2px solid transparent",
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Description courte</label>
+                    <input
+                      className="input"
+                      placeholder="Ce que l'accueilli va apprendre…"
+                      value={quizDraft.description}
+                      onChange={(e) => setQuizDraft({ ...quizDraft, description: e.target.value })}
+                    />
+                  </div>
+
+                  {/* Questions Editor */}
+                  <div className="stack-sm">
+                    <div className="row-between">
+                      <strong style={{ fontSize: 13.5 }}>
+                        Questions ({quizDraft.questions.length}/15)
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-glass btn-sm"
+                        disabled={quizDraft.questions.length >= 15}
+                        onClick={() =>
+                          setQuizDraft({
+                            ...quizDraft,
+                            questions: [
+                              ...quizDraft.questions,
+                              {
+                                id: `q-${Date.now()}`,
+                                question: "",
+                                options: ["", "", "", ""],
+                                correctIndex: 0,
+                                explanation: "",
+                              },
+                            ],
+                          })
+                        }
+                      >
+                        <Plus size={13} /> Question
+                      </button>
+                    </div>
+
+                    {quizDraft.questions.map((q, qIdx) => (
+                      <div key={q.id} className="quiz-editor-card">
+                        <div className="row-between">
+                          <strong className="small">Question {qIdx + 1}</strong>
+                          {quizDraft.questions.length > 1 && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ width: 26, height: 26 }}
+                              aria-label="Supprimer cette question"
+                              onClick={() =>
+                                setQuizDraft({
+                                  ...quizDraft,
+                                  questions: quizDraft.questions.filter((_, i) => i !== qIdx),
+                                })
+                              }
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          className="input"
+                          placeholder="Intitulé de la question…"
+                          value={q.question}
+                          onChange={(e) => updateQuestion(qIdx, { question: e.target.value })}
+                          required
+                        />
+                        <div className="stack-sm">
+                          {q.options.map((opt, oIdx) => (
+                            <div key={oIdx} className="row" style={{ gap: 8 }}>
+                              <button
+                                type="button"
+                                className={`badge ${q.correctIndex === oIdx ? "" : "badge-soft"}`}
+                                style={
+                                  q.correctIndex === oIdx
+                                    ? { background: "#10b981", color: "#fff", cursor: "pointer" }
+                                    : { cursor: "pointer" }
+                                }
+                                onClick={() => updateQuestion(qIdx, { correctIndex: oIdx })}
+                                title="Définir comme bonne réponse"
+                              >
+                                {q.correctIndex === oIdx ? "✓ " : ""}
+                                {String.fromCharCode(65 + oIdx)}
+                              </button>
+                              <input
+                                className="input"
+                                placeholder={`Réponse ${String.fromCharCode(65 + oIdx)}`}
+                                value={opt}
+                                onChange={(e) => updateOption(qIdx, oIdx, e.target.value)}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                        <input
+                          className="input"
+                          placeholder="Explication affichée après la réponse"
+                          value={q.explanation}
+                          onChange={(e) => updateQuestion(qIdx, { explanation: e.target.value })}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {quizError && (
+                    <span className="small" style={{ color: "#dc2626", fontWeight: 600 }}>
+                      {quizError}
+                    </span>
+                  )}
+
+                  <div className="row" style={{ justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="btn btn-glass btn-sm"
+                      onClick={() => {
+                        setEditingQuizId(null);
+                        setQuizDraft(null);
+                      }}
+                    >
+                      Annuler
+                    </button>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={savingQuiz}>
+                      {savingQuiz ? "Sauvegarde…" : "Enregistrer le quiz"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="stack-sm">
+                  {quizzes.length === 0 ? (
+                    <span className="muted small">
+                      Aucun quiz configuré. Cliquez sur « Modèles MAS » ou « + Quiz ».
+                    </span>
+                  ) : (
+                    quizzes.map((q) => (
+                      <div key={q.id} className="quiz-editor-card">
+                        <div className="row-between" style={{ gap: 8 }}>
+                          <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                            <span style={{ fontSize: 22 }}>{q.emoji}</span>
+                            <div style={{ minWidth: 0 }}>
+                              <strong style={{ fontSize: 14, display: "block" }}>{q.title}</strong>
+                              <span className="muted small">
+                                {q.questions.length} question{q.questions.length > 1 ? "s" : ""}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                            {canManage && (
+                              <>
+                                <button
+                                  type="button"
+                                  className={`ios-switch ${q.enabled ? "is-on" : ""}`}
+                                  role="switch"
+                                  aria-checked={q.enabled}
+                                  aria-label={`Activer ${q.title}`}
+                                  onClick={() =>
+                                    void onUpsertQuiz(
+                                      onboardingCase.id,
+                                      {
+                                        title: q.title,
+                                        shortTitle: q.shortTitle,
+                                        emoji: q.emoji,
+                                        accent: q.accent,
+                                        description: q.description,
+                                        enabled: !q.enabled,
+                                        sortOrder: q.sortOrder,
+                                        questions: q.questions,
+                                      },
+                                      q.id
+                                    )
+                                  }
+                                >
+                                  <span className="ios-switch-thumb" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 30, height: 30 }}
+                                  aria-label="Modifier le quiz"
+                                  onClick={() => startEditQuiz(q)}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 30, height: 30 }}
+                                  aria-label="Supprimer le quiz"
+                                  onClick={() => {
+                                    if (window.confirm(`Supprimer le quiz « ${q.title} » ?`)) {
+                                      void onDeleteQuiz(onboardingCase.id, q.id);
+                                    }
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: Accès & Accueil/Repas */}
+        {innerTab === "repas" && welcomeDraft && (
+          <div className="stack">
+            {/* Access & Email Handoff Card */}
+            <div className={provisionedCreds || onboardingCase.linkedUid ? "credentials-box" : "glass-panel stack-sm"} style={provisionedCreds || onboardingCase.linkedUid ? undefined : { padding: 16 }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <KeyRound size={17} style={{ color: onboardingCase.linkedUid ? "#059669" : "var(--accent)" }} />
+                  <strong style={{ fontSize: 15 }}>
+                    {onboardingCase.linkedUid ? "Compte accueilli actif" : "Créer les identifiants (ID + MDP)"}
+                  </strong>
+                </div>
+                <span
+                  className="badge"
+                  style={{
+                    background: onboardingCase.linkedUid ? "rgba(16,185,129,0.2)" : "var(--glass-chip)",
+                    color: onboardingCase.linkedUid ? "#047857" : "var(--text-secondary)",
+                  }}
+                >
+                  {onboardingCase.linkedUid ? "✓ Relié" : "Non créé"}
+                </span>
               </div>
+
+              {provisionedCreds ? (
+                <div className="stack-sm">
+                  <div className="credentials-row">
+                    <span>ID : {provisionedCreds.email}</span>
+                  </div>
+                  <div className="credentials-row">
+                    <span>MDP : {provisionedCreds.password}</span>
+                  </div>
+                  <span className="muted small">
+                    Notez ou envoyez ce mot de passe maintenant : il n'est pas stocké en clair.
+                  </span>
+                  {welcomeMailDraft && (
+                    <div className="row-wrap">
+                      <a href={welcomeMailDraft.mailtoUrl} className="btn btn-primary btn-sm">
+                        <Mail size={14} /> Envoyer par mail
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-glass btn-sm"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(welcomeMailDraft.body).then(() => {
+                            setCopiedCreds(true);
+                            window.setTimeout(() => setCopiedCreds(false), 2400);
+                          });
+                        }}
+                      >
+                        {copiedCreds ? <Check size={14} /> : <Copy size={14} />}
+                        {copiedCreds ? "Copié !" : "Copier le message"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : onboardingCase.linkedUid ? (
+                <div className="stack-sm">
+                  <span className="muted small">
+                    Email relié : <strong>{onboardingCase.candidateEmail || "—"}</strong>
+                  </span>
+                  <div className="row-wrap">
+                    {welcomeMailDraft && (
+                      <a href={welcomeMailDraft.mailtoUrl} className="btn btn-primary btn-sm">
+                        <Mail size={14} /> Préparer mail d'accueil
+                      </a>
+                    )}
+                    {canManage && isLiveSync && onboardingCase.candidateEmail && (
+                      <button
+                        type="button"
+                        className="btn btn-glass btn-sm"
+                        onClick={() => void onSendPasswordReset(onboardingCase.candidateEmail || "")}
+                      >
+                        <RefreshCw size={14} /> Réinitialiser le MDP
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : canManage ? (
+                <form className="stack-sm" onSubmit={handleProvision}>
+                  <span className="muted small">
+                    Créez son compte « Nouvel arrivant » sans vous déconnecter, puis envoyez-lui ses
+                    identifiants par mail en 1 clic.
+                  </span>
+                  <div className="form-grid cols-2">
+                    <div className="field">
+                      <label htmlFor="prov-email">Identifiant (email)</label>
+                      <input
+                        id="prov-email"
+                        type="email"
+                        className="input"
+                        autoCapitalize="none"
+                        placeholder="prenom.nom@fondation-sjd.fr"
+                        value={provisionEmail}
+                        onChange={(e) => setProvisionEmail(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="prov-pwd">Mot de passe temporaire</label>
+                      <div className="row" style={{ gap: 8 }}>
+                        <input
+                          id="prov-pwd"
+                          className="input"
+                          style={{ fontFamily: "var(--font-mono)" }}
+                          value={provisionPwd}
+                          onChange={(e) => setProvisionPwd(e.target.value)}
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="Générer un nouveau mot de passe"
+                          onClick={() => setProvisionPwd(generateTempPassword())}
+                        >
+                          <RefreshCw size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {provisionError && (
+                    <span className="small" style={{ color: "#dc2626", fontWeight: 600 }}>
+                      {provisionError}
+                    </span>
+                  )}
+                  <div className="row" style={{ justifyContent: "flex-end" }}>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={provisioning}>
+                      <KeyRound size={14} />
+                      {provisioning ? "Création…" : "Créer les accès (ID + MDP)"}
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+
+            {/* Jour J & Repas Edit Form */}
+            <form
+              className="glass-panel stack-sm"
+              style={{ padding: 16 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void onUpdateCase(onboardingCase.id, {
+                  candidateEmail: emailDraft.trim().toLowerCase(),
+                  welcomeInfo: welcomeDraft,
+                });
+              }}
+            >
+              <strong style={{ fontSize: 15 }}>Infos visibles par l'accueilli</strong>
               <div className="field">
-                <label htmlFor="edit-wpoint">Lieu de rendez-vous</label>
-                <input id="edit-wpoint" className="input" value={welcomeDraft.meetingPoint} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, meetingPoint: e.target.value })} />
+                <label htmlFor="edit-email">Email lié à son compte</label>
+                <input id="edit-email" type="email" className="input" value={emailDraft} onChange={(e) => setEmailDraft(e.target.value)} placeholder="p.nom@fondation-sjd.fr" />
               </div>
-              <div className="field">
-                <label htmlFor="edit-mtime">Horaire repas</label>
-                <input id="edit-mtime" className="input" value={welcomeDraft.mealTime} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, mealTime: e.target.value })} />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-mloc">Lieu repas</label>
-                <input id="edit-mloc" className="input" value={welcomeDraft.mealLocation} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, mealLocation: e.target.value })} />
+              <div className="form-grid cols-2">
+                <div className="field">
+                  <label htmlFor="edit-wname">Qui l'accueille</label>
+                  <input id="edit-wname" className="input" value={welcomeDraft.welcomerName} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, welcomerName: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-wrole">Rôle d'accueil</label>
+                  <input id="edit-wrole" className="input" value={welcomeDraft.welcomerRole} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, welcomerRole: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-wtime">Heure d'arrivée</label>
+                  <input id="edit-wtime" className="input" value={welcomeDraft.arrivalTime} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, arrivalTime: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-wpoint">Lieu de rendez-vous</label>
+                  <input id="edit-wpoint" className="input" value={welcomeDraft.meetingPoint} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, meetingPoint: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-mtime">Horaire repas</label>
+                  <input id="edit-mtime" className="input" value={welcomeDraft.mealTime} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, mealTime: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-mloc">Lieu repas</label>
+                  <input id="edit-mloc" className="input" value={welcomeDraft.mealLocation} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, mealLocation: e.target.value })} />
+                </div>
               </div>
               <div className="field">
                 <label htmlFor="edit-mwith">Avec qui il/elle mange</label>
                 <input id="edit-mwith" className="input" value={welcomeDraft.mealCompanions} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, mealCompanions: e.target.value })} />
               </div>
-            </div>
-            <div className="field">
-              <label htmlFor="edit-wmsg">Mot de bienvenue</label>
-              <textarea id="edit-wmsg" className="textarea" value={welcomeDraft.welcomeMessage} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, welcomeMessage: e.target.value })} />
-            </div>
-            {canManage && (
-              <div className="row" style={{ justifyContent: "flex-end" }}>
-                <button type="submit" className="btn btn-primary btn-sm">Enregistrer</button>
+              <div className="field">
+                <label htmlFor="edit-mnote">Note repas (commande, vacataires…)</label>
+                <input id="edit-mnote" className="input" value={welcomeDraft.mealNote} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, mealNote: e.target.value })} />
               </div>
-            )}
-          </form>
+              <div className="field">
+                <label htmlFor="edit-wmsg">Mot de bienvenue</label>
+                <textarea id="edit-wmsg" className="textarea" value={welcomeDraft.welcomeMessage} onChange={(e) => setWelcomeDraft({ ...welcomeDraft, welcomeMessage: e.target.value })} />
+              </div>
+              {canManage && (
+                <div className="row" style={{ justifyContent: "flex-end" }}>
+                  <button type="submit" className="btn btn-primary btn-sm">Enregistrer</button>
+                </div>
+              )}
+            </form>
+          </div>
         )}
       </div>
     </GlassSheet>

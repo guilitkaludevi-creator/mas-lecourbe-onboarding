@@ -7,11 +7,13 @@ import { ProgressRing } from "./ProgressRing";
 import type { MasQuiz, QuizResultMap } from "../types/models";
 
 interface MasQuizRunnerProps {
+  quizzes?: MasQuiz[];
   quizScores: QuizResultMap;
   onSaveScore: (quizId: string, score: number, total: number) => void;
 }
 
-export function MasQuizRunner({ quizScores, onSaveScore }: MasQuizRunnerProps) {
+export function MasQuizRunner({ quizzes, quizScores, onSaveScore }: MasQuizRunnerProps) {
+  const quizList = quizzes ?? MAS_QUIZZES;
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -20,7 +22,7 @@ export function MasQuizRunner({ quizScores, onSaveScore }: MasQuizRunnerProps) {
   const [burstKey, setBurstKey] = useState(0);
   const [shakeKey, setShakeKey] = useState(0);
 
-  const activeQuiz: MasQuiz | null = MAS_QUIZZES.find((q) => q.id === activeQuizId) || null;
+  const activeQuiz: MasQuiz | null = quizList.find((q) => q.id === activeQuizId) || null;
 
   const startQuiz = (quizId: string) => {
     setActiveQuizId(quizId);
@@ -58,9 +60,21 @@ export function MasQuizRunner({ quizScores, onSaveScore }: MasQuizRunnerProps) {
     }
   };
 
-  const completedQuizzes = MAS_QUIZZES.filter((q) => quizScores[q.id]?.bestPct >= 75).length;
+  const completedQuizzes = quizList.filter((q) => quizScores[q.id]?.bestPct >= 75).length;
 
   if (!activeQuiz) {
+    if (quizList.length === 0) {
+      return (
+        <div className="glass-panel" style={{ padding: 24, textAlign: "center" }}>
+          <Award size={28} style={{ color: "var(--text-tertiary)", marginBottom: 8 }} />
+          <strong style={{ display: "block", fontSize: 15.5 }}>Aucun quiz actif pour le moment</strong>
+          <span className="muted small">
+            Votre cadre pourra activer des quiz personnalisés depuis votre dossier d'accueil.
+          </span>
+        </div>
+      );
+    }
+
     return (
       <div className="stack">
         <div className="glass-panel row-between" style={{ padding: 16, flexWrap: "wrap", gap: 12 }}>
@@ -76,15 +90,15 @@ export function MasQuizRunner({ quizScores, onSaveScore }: MasQuizRunnerProps) {
                 Quiz découverte MAS
               </strong>
               <span className="muted small">
-                {completedQuizzes} / {MAS_QUIZZES.length} quiz réussis (≥ 75 %)
+                {completedQuizzes} / {quizList.length} quiz réussis (≥ 75 %)
               </span>
             </div>
           </div>
-          <span className="badge badge-soft">4 mini-quiz · 1 min chacun</span>
+          <span className="badge badge-soft">{quizList.length} mini-quiz · 1 min chacun</span>
         </div>
 
         <div className="cards-grid">
-          {MAS_QUIZZES.map((quiz) => {
+          {quizList.map((quiz) => {
             const res = quizScores[quiz.id];
             const bestPct = res?.bestPct ?? 0;
             const passed = bestPct >= 75;

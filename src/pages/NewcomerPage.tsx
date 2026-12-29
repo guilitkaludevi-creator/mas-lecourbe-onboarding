@@ -17,11 +17,14 @@ import { CelebrationBurst, triggerHaptic } from "../components/CelebrationBurst"
 import { MasQuizRunner } from "../components/MasQuizRunner";
 import { InfoTip } from "../components/InfoTip";
 import {
+  DEFAULT_NEWCOMER_MODULES,
   NEWCOMER_CATEGORY_META,
   STAKEHOLDERS,
   buildDefaultWelcomeInfo,
 } from "../data/onboardingTemplates";
+import { MAS_QUIZZES } from "../data/masQuizzes";
 import type {
+  CaseQuiz,
   NewcomerTask,
   NewcomerTaskCategory,
   OnboardingAppointment,
@@ -39,6 +42,7 @@ interface NewcomerPageProps {
   tasksByCase: Record<string, OnboardingTask[]>;
   newcomerTasksByCase: Record<string, NewcomerTask[]>;
   appointmentsByCase: Record<string, OnboardingAppointment[]>;
+  quizzesByCase: Record<string, CaseQuiz[]>;
   quizScores: QuizResultMap;
   onSaveQuizScore: (quizId: string, score: number, total: number) => void;
   onToggleNewcomerTask: (
@@ -82,6 +86,7 @@ export function NewcomerPage({
   tasksByCase,
   newcomerTasksByCase,
   appointmentsByCase,
+  quizzesByCase,
   quizScores,
   onSaveQuizScore,
   onToggleNewcomerTask,
@@ -103,6 +108,31 @@ export function NewcomerPage({
   const teamTasks = activeCase ? tasksByCase[activeCase.id] || [] : [];
   const missions = activeCase ? newcomerTasksByCase[activeCase.id] || [] : [];
   const appointments = activeCase ? appointmentsByCase[activeCase.id] || [] : [];
+  const modules = activeCase?.enabledModules || DEFAULT_NEWCOMER_MODULES;
+  const caseQuizzes = activeCase ? quizzesByCase[activeCase.id] : undefined;
+  const activeQuizzes = useMemo(() => {
+    if (caseQuizzes && caseQuizzes.length > 0) {
+      return caseQuizzes.filter((q) => q.enabled && q.questions.length > 0);
+    }
+    if (caseQuizzes && caseQuizzes.length === 0 && isLiveSync) {
+      return [];
+    }
+    return MAS_QUIZZES;
+  }, [caseQuizzes, isLiveSync]);
+
+  const showJourJ = modules.showWelcomeCard || modules.showMealCard || modules.showAppointments;
+  const visibleTabs = useMemo(() => {
+    const tabs: Array<{ id: InnerTab; label: string }> = [];
+    if (showJourJ) tabs.push({ id: "jourj", label: "Jour J" });
+    if (modules.showMissions) tabs.push({ id: "missions", label: "Missions" });
+    if (modules.showTeamPrep) tabs.push({ id: "equipes", label: "Équipes" });
+    if (modules.showQuizzes) tabs.push({ id: "quiz", label: "Quiz" });
+    return tabs;
+  }, [showJourJ, modules.showMissions, modules.showTeamPrep, modules.showQuizzes]);
+
+  const effectiveTab: InnerTab = visibleTabs.some((t) => t.id === innerTab)
+    ? innerTab
+    : visibleTabs[0]?.id || "jourj";
 
   const missionsDone = missions.filter((m) => m.completed).length;
   const missionsPct = missions.length ? Math.round((missionsDone / missions.length) * 100) : 0;
@@ -221,18 +251,22 @@ export function NewcomerPage({
 
           <div className="row-wrap mt-3">
             <div className="ring-legend">
-              <div className="row" style={{ gap: 7 }}>
-                <span className="ring-legend-dot" style={{ background: "linear-gradient(135deg,#0a84ff,#10b981)" }} />
-                <span>
-                  <strong>Mes missions :</strong> {missionsDone}/{missions.length} ({missionsPct}%)
-                </span>
-              </div>
-              <div className="row" style={{ gap: 7 }}>
-                <span className="ring-legend-dot" style={{ background: "linear-gradient(135deg,#6366f1,#38bdf8)" }} />
-                <span>
-                  <strong>Préparation MAS :</strong> {teamDone}/{teamTasks.length} ({teamPct}%)
-                </span>
-              </div>
+              {modules.showMissions && (
+                <div className="row" style={{ gap: 7 }}>
+                  <span className="ring-legend-dot" style={{ background: "linear-gradient(135deg,#0a84ff,#10b981)" }} />
+                  <span>
+                    <strong>Mes missions :</strong> {missionsDone}/{missions.length} ({missionsPct}%)
+                  </span>
+                </div>
+              )}
+              {modules.showTeamPrep && (
+                <div className="row" style={{ gap: 7 }}>
+                  <span className="ring-legend-dot" style={{ background: "linear-gradient(135deg,#6366f1,#38bdf8)" }} />
+                  <span>
+                    <strong>Préparation MAS :</strong> {teamDone}/{teamTasks.length} ({teamPct}%)
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -241,23 +275,23 @@ export function NewcomerPage({
       </section>
 
       {/* Segmented Control */}
-      <div className="segmented" role="tablist" aria-label="Sections de mon parcours">
-        <button type="button" className={innerTab === "jourj" ? "is-active" : ""} onClick={() => setInnerTab("jourj")}>
-          Jour J
-        </button>
-        <button type="button" className={innerTab === "missions" ? "is-active" : ""} onClick={() => setInnerTab("missions")}>
-          Missions
-        </button>
-        <button type="button" className={innerTab === "equipes" ? "is-active" : ""} onClick={() => setInnerTab("equipes")}>
-          Équipes
-        </button>
-        <button type="button" className={innerTab === "quiz" ? "is-active" : ""} onClick={() => setInnerTab("quiz")}>
-          Quiz
-        </button>
-      </div>
+      {visibleTabs.length > 0 && (
+        <div className="segmented" role="tablist" aria-label="Sections de mon parcours">
+          {visibleTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={effectiveTab === t.id ? "is-active" : ""}
+              onClick={() => setInnerTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <AnimatePresence mode="wait">
-        {innerTab === "jourj" && (
+        {effectiveTab === "jourj" && showJourJ && (
           <motion.div
             key="jourj"
             initial={{ opacity: 0, y: 10 }}
@@ -266,8 +300,10 @@ export function NewcomerPage({
             transition={{ type: "spring", bounce: 0, duration: 0.26 }}
             className="stack"
           >
+            {(modules.showWelcomeCard || modules.showMealCard) && (
             <div className="cards-grid">
               {/* Contact Poster: Who welcomes you */}
+              {modules.showWelcomeCard && (
               <div className="welcome-poster">
                 <div className="compact-card-head">
                   <span className="eyebrow">Qui vous accueille</span>
@@ -321,8 +357,10 @@ export function NewcomerPage({
                   <div className="welcome-quote">« {welcome.welcomeMessage} »</div>
                 )}
               </div>
+              )}
 
               {/* Apple Wallet-style Meal Pass */}
+              {modules.showMealCard && (
               <div className="meal-pass">
                 <div className="meal-pass-head">
                   <div className="row" style={{ gap: 10 }}>
@@ -354,9 +392,12 @@ export function NewcomerPage({
                   </div>
                 </div>
               </div>
+              )}
             </div>
+            )}
 
             {/* Appointments scheduled by Admin */}
+            {modules.showAppointments && (
             <section className="stack-sm">
               <div className="row-between">
                 <h2 className="section-title" style={{ margin: 0 }}>
@@ -430,10 +471,11 @@ export function NewcomerPage({
                 </div>
               )}
             </section>
+            )}
           </motion.div>
         )}
 
-        {innerTab === "missions" && (
+        {effectiveTab === "missions" && modules.showMissions && (
           <motion.div
             key="missions"
             initial={{ opacity: 0, y: 10 }}
@@ -608,7 +650,7 @@ export function NewcomerPage({
           </motion.div>
         )}
 
-        {innerTab === "equipes" && (
+        {effectiveTab === "equipes" && modules.showTeamPrep && (
           <motion.div
             key="equipes"
             initial={{ opacity: 0, y: 10 }}
@@ -715,7 +757,7 @@ export function NewcomerPage({
           </motion.div>
         )}
 
-        {innerTab === "quiz" && (
+        {effectiveTab === "quiz" && modules.showQuizzes && (
           <motion.div
             key="quiz"
             initial={{ opacity: 0, y: 10 }}
@@ -723,7 +765,11 @@ export function NewcomerPage({
             exit={{ opacity: 0, y: -8 }}
             transition={{ type: "spring", bounce: 0, duration: 0.26 }}
           >
-            <MasQuizRunner quizScores={quizScores} onSaveScore={onSaveQuizScore} />
+            <MasQuizRunner
+              quizzes={activeQuizzes}
+              quizScores={quizScores}
+              onSaveScore={onSaveQuizScore}
+            />
           </motion.div>
         )}
       </AnimatePresence>

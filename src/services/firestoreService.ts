@@ -18,10 +18,15 @@ import {
 import { db } from "../firebase/config";
 import { DEFAULT_CONTACTS } from "../data/masKnowledge";
 import { DEFAULT_DOCUMENTS } from "../data/defaultDocuments";
-import { buildDemoData } from "../data/onboardingTemplates";
+import {
+  DEFAULT_NEWCOMER_MODULES,
+  buildDefaultCaseQuizzes,
+  buildDemoData,
+} from "../data/onboardingTemplates";
 import type {
   AccessRole,
   AppointmentStatus,
+  CaseQuiz,
   CaseStatus,
   ContractType,
   DocCategory,
@@ -30,6 +35,7 @@ import type {
   MasDocument,
   MasDocumentFile,
   MasUnit,
+  NewcomerModulesConfig,
   NewcomerTask,
   NewcomerTaskCategory,
   OnboardingAppointment,
@@ -285,7 +291,10 @@ export interface CreateCaseInput {
   tutorName: string;
   managerName: string;
   candidateEmail?: string;
+  linkedUid?: string;
   welcomeInfo?: WelcomeInfo;
+  enabledModules?: NewcomerModulesConfig;
+  quizzes?: Omit<CaseQuiz, "id" | "caseId">[];
   notes: string;
 }
 
@@ -294,10 +303,12 @@ export async function createOnboardingCaseWithTasks(
   tasks: Omit<OnboardingTask, "id" | "caseId">[],
   creatorUid: string,
   newcomerTasks: Omit<NewcomerTask, "id" | "caseId">[] = [],
-  appointments: Omit<OnboardingAppointment, "id" | "caseId">[] = []
+  appointments: Omit<OnboardingAppointment, "id" | "caseId">[] = [],
+  quizzes?: Omit<CaseQuiz, "id" | "caseId">[]
 ): Promise<string> {
   const batch = writeBatch(db);
   const caseRef = doc(collection(db, "onboarding_cases"));
+  const resolvedQuizzes = quizzes ?? input.quizzes ?? buildDefaultCaseQuizzes();
 
   const status: CaseStatus = "active";
   batch.set(caseRef, {
@@ -311,8 +322,9 @@ export async function createOnboardingCaseWithTasks(
     managerName: input.managerName.trim().slice(0, 100),
     managerUid: creatorUid,
     candidateEmail: (input.candidateEmail || "").trim().toLowerCase().slice(0, 254),
-    linkedUid: "",
+    linkedUid: (input.linkedUid || "").slice(0, 128),
     ...(input.welcomeInfo ? { welcomeInfo: input.welcomeInfo } : {}),
+    enabledModules: input.enabledModules || { ...DEFAULT_NEWCOMER_MODULES },
     status,
     notes: input.notes.trim().slice(0, 1000),
     totalTasks: tasks.length,
@@ -381,6 +393,22 @@ export async function createOnboardingCaseWithTasks(
     });
   });
 
+  resolvedQuizzes.forEach((quiz, idx) => {
+    const qRef = doc(collection(db, "onboarding_cases", caseRef.id, "quizzes"));
+    batch.set(qRef, {
+      caseId: caseRef.id,
+      title: quiz.title.trim().slice(0, 120),
+      shortTitle: quiz.shortTitle.trim().slice(0, 40),
+      emoji: quiz.emoji.trim().slice(0, 12) || "✨",
+      accent: quiz.accent.trim().slice(0, 20) || "#0a84ff",
+      description: quiz.description.trim().slice(0, 300),
+      enabled: Boolean(quiz.enabled),
+      sortOrder: Math.min(100, Math.max(0, Math.round(quiz.sortOrder ?? idx + 1))),
+      questions: quiz.questions.slice(0, 15),
+      updatedAt: serverTimestamp(),
+    });
+  });
+
   await batch.commit();
   return caseRef.id;
 }
@@ -399,6 +427,7 @@ export async function updateOnboardingCase(
       | "candidateEmail"
       | "linkedUid"
       | "welcomeInfo"
+      | "enabledModules"
       | "status"
       | "notes"
     >
@@ -492,16 +521,97 @@ export async function deleteTask(caseId: string, taskId: string): Promise<void> 
 }
 
 export async function deleteOnboardingCaseWithTasks(caseId: string): Promise<void> {
-  const [tasksSnap, newcomerSnap, apptsSnap] = await Promise.all([
+  const [tasksSnap, newcomerSnap, apptsSnap, quizzesSnap] = await Promise.all([
     getDocs(collection(db, "onboarding_cases", caseId, "tasks")),
     getDocs(collection(db, "onboarding_cases", caseId, "newcomer_tasks")),
     getDocs(collection(db, "onboarding_cases", caseId, "appointments")),
+    getDocs(collection(db, "onboarding_cases", caseId, "quizzes")),
   ]);
   const batch = writeBatch(db);
   tasksSnap.forEach((d) => batch.delete(d.ref));
   newcomerSnap.forEach((d) => batch.delete(d.ref));
   apptsSnap.forEach((d) => batch.delete(d.ref));
+  quizzesSnap.forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, "onboarding_cases", caseId));
+  await batch.commit();
+}
+
+// ============================================================
+// Per-case Modular Quizzes (onboarding_cases/{caseId}/quizzes)
+// ============================================================
+
+export function subscribeCaseQuizzes(
+  caseId: string,
+  onData: (quizzes: CaseQuiz[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, "onboarding_cases", caseId, "quizzes"),
+    orderBy("sortOrder", "asc")
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(
+        snap.docs.map((d) => ({ ...(d.data() as CaseQuiz), id: d.id, caseId }))
+      );
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function upsertCaseQuiz(
+  caseId: string,
+  quiz: Omit<CaseQuiz, "id" | "caseId" | "updatedAt">,
+  quizId?: string
+): Promise<string> {
+  const ref = quizId
+    ? doc(db, "onboarding_cases", caseId, "quizzes", quizId)
+    : doc(collection(db, "onboarding_cases", caseId, "quizzes"));
+  await setDoc(ref, {
+    caseId,
+    title: (quiz.title.trim() || "Nouveau quiz").slice(0, 120),
+    shortTitle: (quiz.shortTitle.trim() || quiz.title.trim() || "Quiz").slice(0, 40),
+    emoji: (quiz.emoji.trim() || "✨").slice(0, 12),
+    accent: (quiz.accent.trim() || "#0a84ff").slice(0, 20),
+    description: quiz.description.trim().slice(0, 300),
+    enabled: Boolean(quiz.enabled),
+    sortOrder: Math.min(100, Math.max(0, Math.round(quiz.sortOrder))),
+    questions: quiz.questions.slice(0, 15).map((q, idx) => ({
+      id: q.id || `q-${Date.now()}-${idx}`,
+      question: q.question.trim().slice(0, 240),
+      options: q.options.slice(0, 6).map((opt) => opt.trim().slice(0, 140)),
+      correctIndex: Math.max(0, Math.min(q.options.length - 1, q.correctIndex)),
+      explanation: q.explanation.trim().slice(0, 320),
+    })),
+    updatedAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function deleteCaseQuiz(caseId: string, quizId: string): Promise<void> {
+  await deleteDoc(doc(db, "onboarding_cases", caseId, "quizzes", quizId));
+}
+
+export async function resetCaseQuizzesToDefault(caseId: string): Promise<void> {
+  const existing = await getDocs(collection(db, "onboarding_cases", caseId, "quizzes"));
+  const batch = writeBatch(db);
+  existing.forEach((d) => batch.delete(d.ref));
+  buildDefaultCaseQuizzes().forEach((quiz, idx) => {
+    const qRef = doc(collection(db, "onboarding_cases", caseId, "quizzes"));
+    batch.set(qRef, {
+      caseId,
+      title: quiz.title.slice(0, 120),
+      shortTitle: quiz.shortTitle.slice(0, 40),
+      emoji: quiz.emoji.slice(0, 12),
+      accent: quiz.accent.slice(0, 20),
+      description: quiz.description.slice(0, 300),
+      enabled: true,
+      sortOrder: idx + 1,
+      questions: quiz.questions.slice(0, 15),
+      updatedAt: serverTimestamp(),
+    });
+  });
   await batch.commit();
 }
 
@@ -691,11 +801,12 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
   const existing = await getDocs(collection(db, "onboarding_cases"));
   if (!existing.empty) return 0;
 
-  const { cases, tasksByCase, newcomerTasksByCase, appointmentsByCase } = buildDemoData();
+  const { cases, tasksByCase, newcomerTasksByCase, appointmentsByCase, quizzesByCase } = buildDemoData();
   for (const c of cases) {
     const tasks = tasksByCase[c.id] || [];
     const newcomerTasks = newcomerTasksByCase[c.id] || [];
     const appointments = appointmentsByCase[c.id] || [];
+    const quizzes = quizzesByCase[c.id] || buildDefaultCaseQuizzes();
     const batch = writeBatch(db);
     const caseRef = doc(collection(db, "onboarding_cases"));
     batch.set(caseRef, {
@@ -711,6 +822,7 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
       candidateEmail: c.candidateEmail || "",
       linkedUid: "",
       ...(c.welcomeInfo ? { welcomeInfo: c.welcomeInfo } : {}),
+      enabledModules: c.enabledModules || { ...DEFAULT_NEWCOMER_MODULES },
       status: c.status,
       notes: c.notes,
       totalTasks: tasks.length,
@@ -772,6 +884,21 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
         linkedTaskTitle: appt.linkedTaskTitle,
         status: appt.status,
         createdByUid: creatorUid,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    quizzes.forEach((q, idx) => {
+      const qRef = doc(collection(db, "onboarding_cases", caseRef.id, "quizzes"));
+      batch.set(qRef, {
+        caseId: caseRef.id,
+        title: q.title,
+        shortTitle: q.shortTitle,
+        emoji: q.emoji,
+        accent: q.accent,
+        description: q.description,
+        enabled: q.enabled,
+        sortOrder: idx + 1,
+        questions: q.questions,
         updatedAt: serverTimestamp(),
       });
     });

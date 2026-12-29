@@ -1,7 +1,10 @@
+import { MAS_QUIZZES } from "./masQuizzes";
 import type {
+  CaseQuiz,
   ContractType,
   MasUnit,
   MilestoneKey,
+  NewcomerModulesConfig,
   NewcomerTask,
   NewcomerTaskCategory,
   OnboardingAppointment,
@@ -12,6 +15,34 @@ import type {
   StakeholderMeta,
   WelcomeInfo,
 } from "../types/models";
+
+export const DEFAULT_NEWCOMER_MODULES: NewcomerModulesConfig = {
+  showWelcomeCard: true,
+  showMealCard: true,
+  showAppointments: true,
+  showMissions: true,
+  showTeamPrep: true,
+  showQuizzes: true,
+  show3DBackground: true,
+};
+
+export function buildDefaultCaseQuizzes(
+  selectedIds?: string[]
+): Omit<CaseQuiz, "id" | "caseId">[] {
+  return MAS_QUIZZES.map((q, idx) => ({
+    title: q.title,
+    shortTitle: q.shortTitle,
+    emoji: q.emoji,
+    accent: q.accent,
+    description: q.description,
+    enabled: !selectedIds || selectedIds.includes(q.id),
+    sortOrder: idx + 1,
+    questions: q.questions.map((item) => ({
+      ...item,
+      options: [...item.options],
+    })),
+  }));
+}
 
 export const NEWCOMER_CATEGORY_META: Record<
   NewcomerTaskCategory,
@@ -596,6 +627,7 @@ export function buildDemoData(): {
   tasksByCase: Record<string, OnboardingTask[]>;
   newcomerTasksByCase: Record<string, NewcomerTask[]>;
   appointmentsByCase: Record<string, OnboardingAppointment[]>;
+  quizzesByCase: Record<string, CaseQuiz[]>;
 } {
   const demoSpecs: Array<{
     id: string;
@@ -669,6 +701,7 @@ export function buildDemoData(): {
   const tasksByCase: Record<string, OnboardingTask[]> = {};
   const newcomerTasksByCase: Record<string, NewcomerTask[]> = {};
   const appointmentsByCase: Record<string, OnboardingAppointment[]> = {};
+  const quizzesByCase: Record<string, CaseQuiz[]> = {};
 
   for (const spec of demoSpecs) {
     const rawTasks = buildTasksForArrival(spec.jobRoleId, spec.contractType, spec.startDate);
@@ -734,6 +767,7 @@ export function buildDemoData(): {
       candidateEmail: "",
       linkedUid: "",
       welcomeInfo,
+      enabledModules: { ...DEFAULT_NEWCOMER_MODULES },
       status: "active",
       notes: spec.notes,
       totalTasks: mappedTasks.length,
@@ -747,7 +781,12 @@ export function buildDemoData(): {
     tasksByCase[spec.id] = mappedTasks;
     newcomerTasksByCase[spec.id] = mappedNewcomerTasks;
     appointmentsByCase[spec.id] = mappedAppts;
+    quizzesByCase[spec.id] = buildDefaultCaseQuizzes().map((q, idx) => ({
+      ...q,
+      id: `${spec.id}-quiz-${idx + 1}`,
+      caseId: spec.id,
+    }));
   }
 
-  return { cases, tasksByCase, newcomerTasksByCase, appointmentsByCase };
+  return { cases, tasksByCase, newcomerTasksByCase, appointmentsByCase, quizzesByCase };
 }

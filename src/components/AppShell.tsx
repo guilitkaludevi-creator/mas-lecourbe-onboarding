@@ -16,6 +16,7 @@ import type { NavTab, UserProfile } from "../types/models";
 
 interface AppShellProps {
   activeTab: NavTab;
+  allowedTabs: NavTab[];
   onSelectTab: (tab: NavTab) => void;
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -47,13 +48,14 @@ const STAFF_DOCK_ITEMS: Array<{ id: NavTab; short: string; icon: typeof Home }> 
 const NEWCOMER_DOCK_ITEMS: Array<{ id: NavTab; short: string; icon: typeof Home }> = [
   { id: "accueil", short: "Accueil", icon: Home },
   { id: "parcours", short: "Parcours", icon: Sparkles },
-  { id: "metiers", short: "Métiers", icon: Briefcase },
   { id: "outils", short: "Outils", icon: Compass },
   { id: "documents", short: "Docs", icon: FileText },
+  { id: "compte", short: "Compte", icon: User },
 ];
 
 export function AppShell({
   activeTab,
+  allowedTabs,
   onSelectTab,
   theme,
   onToggleTheme,
@@ -79,6 +81,11 @@ export function AppShell({
         .join("")
     : "M";
 
+  const visibleSidebarItems = SIDEBAR_ITEMS.filter((item) => allowedTabs.includes(item.id));
+  const dockItems = (
+    allowedTabs.includes("suivi") ? STAFF_DOCK_ITEMS : NEWCOMER_DOCK_ITEMS
+  ).filter((item) => allowedTabs.includes(item.id));
+
   return (
     <>
       <div className="ambient-bg" aria-hidden="true" />
@@ -95,7 +102,7 @@ export function AppShell({
           </div>
 
           <nav className="nav-list">
-            {SIDEBAR_ITEMS.map((item) => {
+            {visibleSidebarItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -185,8 +192,12 @@ export function AppShell({
           <main className="page-container">{children}</main>
         </div>
 
-        <nav className="bottom-dock" aria-label="Navigation mobile">
-          {(userProfile?.accessRole === "nouvel_arrivant" ? NEWCOMER_DOCK_ITEMS : STAFF_DOCK_ITEMS).map((item) => {
+        <nav
+          className="bottom-dock"
+          aria-label="Navigation mobile"
+          style={{ gridTemplateColumns: `repeat(${Math.max(1, dockItems.length)}, 1fr)` }}
+        >
+          {dockItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (

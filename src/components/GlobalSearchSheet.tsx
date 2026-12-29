@@ -10,6 +10,8 @@ interface GlobalSearchSheetProps {
   onClose: () => void;
   cases: OnboardingCase[];
   documents: MasDocument[];
+  canSeeAdminTabs: boolean;
+  canSeeTracker: boolean;
   onOpenRole: (roleId: string) => void;
   onOpenCase: (caseId: string) => void;
   onOpenDoc: (doc: MasDocument) => void;
@@ -21,6 +23,8 @@ export function GlobalSearchSheet({
   onClose,
   cases,
   documents,
+  canSeeAdminTabs,
+  canSeeTracker,
   onOpenRole,
   onOpenCase,
   onOpenDoc,
@@ -30,13 +34,15 @@ export function GlobalSearchSheet({
   const q = query.trim().toLowerCase();
 
   const results = useMemo(() => {
-    const roles = JOB_ROLES.filter(
-      (r) =>
-        !q ||
-        r.title.toLowerCase().includes(q) ||
-        r.shortLabel.toLowerCase().includes(q) ||
-        r.summary.toLowerCase().includes(q)
-    ).slice(0, q ? 8 : 5);
+    const roles = canSeeAdminTabs
+      ? JOB_ROLES.filter(
+          (r) =>
+            !q ||
+            r.title.toLowerCase().includes(q) ||
+            r.shortLabel.toLowerCase().includes(q) ||
+            r.summary.toLowerCase().includes(q)
+        ).slice(0, q ? 8 : 5)
+      : [];
 
     const rooms = FLOOR_PLANS.flatMap((floor) =>
       floor.rooms.map((room) => ({ ...room, floorLabel: floor.shortLabel }))
@@ -71,15 +77,17 @@ export function GlobalSearchSheet({
           g.definition.toLowerCase().includes(q))
     ).slice(0, 5);
 
-    const matchedCases = cases
-      .filter(
-        (c) =>
-          q &&
-          (c.fullName.toLowerCase().includes(q) ||
-            c.jobRoleTitle.toLowerCase().includes(q) ||
-            c.unit.toLowerCase().includes(q))
-      )
-      .slice(0, 5);
+    const matchedCases = canSeeTracker
+      ? cases
+          .filter(
+            (c) =>
+              q &&
+              (c.fullName.toLowerCase().includes(q) ||
+                c.jobRoleTitle.toLowerCase().includes(q) ||
+                c.unit.toLowerCase().includes(q))
+          )
+          .slice(0, 5)
+      : [];
 
     const matchedDocs = documents
       .filter(
@@ -92,7 +100,7 @@ export function GlobalSearchSheet({
       .slice(0, 5);
 
     return { roles, rooms, software, meetings, glossary, matchedCases, matchedDocs };
-  }, [q, cases, documents]);
+  }, [q, cases, documents, canSeeAdminTabs, canSeeTracker]);
 
   const hasAny =
     results.roles.length +
@@ -122,7 +130,11 @@ export function GlobalSearchSheet({
           <input
             type="search"
             className="input spotlight-search-input"
-            placeholder="Ex : IDE, infirmerie 155, NetVie, Ageval, FEI, ASR…"
+            placeholder={
+              canSeeAdminTabs
+                ? "Ex : IDE, infirmerie 155, NetVie, Ageval, FEI, ASR…"
+                : "Ex : infirmerie 155, NetVie, Ageval, FEI, livret…"
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoFocus
