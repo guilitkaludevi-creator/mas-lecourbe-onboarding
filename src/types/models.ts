@@ -35,7 +35,15 @@ export type MasUnit =
   | "ATA (Appartements)"
   | "Transversal / Direction";
 
-export type NavTab = "accueil" | "metiers" | "outils" | "bdpm" | "documents" | "suivi" | "compte";
+export type NavTab =
+  | "accueil"
+  | "parcours"
+  | "metiers"
+  | "outils"
+  | "bdpm"
+  | "documents"
+  | "suivi"
+  | "compte";
 
 export type DocCategory =
   | "Livret d'accueil"
@@ -195,11 +203,83 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface MasQuiz {
+  id: string;
+  title: string;
+  shortTitle: string;
+  emoji: string;
+  accent: string;
+  description: string;
+  questions: QuizQuestion[];
+}
+
+export type QuizResultMap = Record<string, { score: number; total: number; bestPct: number }>;
+
 export interface UserProgress {
   uid: string;
   jobRoleId: string;
   checkedItems: string[];
   notes?: string;
+  quizScores?: QuizResultMap;
+  updatedAt?: unknown;
+}
+
+export interface WelcomeInfo {
+  welcomerName: string;
+  welcomerRole: string;
+  arrivalTime: string;
+  meetingPoint: string;
+  welcomeMessage: string;
+  mealTime: string;
+  mealLocation: string;
+  mealCompanions: string;
+  mealNote: string;
+}
+
+export type NewcomerTaskCategory = "document" | "rencontre" | "admin" | "terrain" | "formation";
+
+export interface NewcomerTask {
+  id: string;
+  caseId: string;
+  title: string;
+  description: string;
+  category: NewcomerTaskCategory;
+  contactPerson: string;
+  location: string;
+  milestone: MilestoneKey;
+  dueDate: string; // YYYY-MM-DD
+  completed: boolean;
+  completedAt?: unknown;
+  newcomerNote: string;
+  assignedByName: string;
+  sortOrder: number;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export type AppointmentStatus = "scheduled" | "confirmed" | "done" | "cancelled";
+
+export interface OnboardingAppointment {
+  id: string;
+  caseId: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  duration: string;
+  location: string;
+  withPerson: string;
+  topic: string;
+  linkedTaskTitle: string;
+  status: AppointmentStatus;
+  createdByUid: string;
   updatedAt?: unknown;
 }
 
@@ -216,11 +296,16 @@ export interface OnboardingCase {
   tutorName: string;
   managerName: string;
   managerUid: string;
+  candidateEmail?: string;
+  linkedUid?: string;
+  welcomeInfo?: WelcomeInfo;
   status: CaseStatus;
   notes: string;
   totalTasks: number;
   doneTasks: number;
   blockedTasks: number;
+  newcomerTotalTasks?: number;
+  newcomerDoneTasks?: number;
   createdByUid: string;
   createdAt?: unknown;
   updatedAt?: unknown;

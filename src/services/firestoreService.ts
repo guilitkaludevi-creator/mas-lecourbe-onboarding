@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -20,6 +21,7 @@ import { DEFAULT_DOCUMENTS } from "../data/defaultDocuments";
 import { buildDemoData } from "../data/onboardingTemplates";
 import type {
   AccessRole,
+  AppointmentStatus,
   CaseStatus,
   ContractType,
   DocCategory,
@@ -28,12 +30,17 @@ import type {
   MasDocument,
   MasDocumentFile,
   MasUnit,
+  NewcomerTask,
+  NewcomerTaskCategory,
+  OnboardingAppointment,
   OnboardingCase,
   OnboardingTask,
+  QuizResultMap,
   StakeholderKey,
   TaskStatus,
   UserProfile,
   UserProgress,
+  WelcomeInfo,
 } from "../types/models";
 
 // Real-time listeners (onSnapshot) are used intentionally across this collaborative
@@ -118,6 +125,25 @@ export async function saveUserProgress(
   );
 }
 
+export async function saveQuizScores(
+  uid: string,
+  jobRoleId: string,
+  checkedItems: string[],
+  quizScores: QuizResultMap
+): Promise<void> {
+  await setDoc(
+    doc(db, "user_progress", uid),
+    {
+      uid,
+      jobRoleId,
+      checkedItems: checkedItems.slice(0, 200),
+      quizScores,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 export function subscribeOnboardingCases(
   onData: (cases: OnboardingCase[]) => void,
   onError?: (err: Error) => void
@@ -127,6 +153,103 @@ export function subscribeOnboardingCases(
     q,
     (snap) => {
       onData(snap.docs.map((d) => ({ ...(d.data() as OnboardingCase), id: d.id })));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+/**
+ * Subscribe to the signed-in newcomer's own onboarding case(s)
+ * matched by verified email (`candidateEmail`) or linked UID (`linkedUid`).
+ */
+export function subscribeMyOnboardingCases(
+  uid: string,
+  email: string,
+  emailVerified: boolean,
+  onData: (cases: OnboardingCase[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const byUid = new Map<string, OnboardingCase>();
+  const byEmail = new Map<string, OnboardingCase>();
+
+  const emit = () => {
+    const merged = new Map<string, OnboardingCase>([...byUid, ...byEmail]);
+    const list = Array.from(merged.values()).sort((a, b) =>
+      a.startDate.localeCompare(b.startDate)
+    );
+    onData(list);
+  };
+
+  const qUid = query(collection(db, "onboarding_cases"), where("linkedUid", "==", uid));
+  const unsubUid = onSnapshot(
+    qUid,
+    (snap) => {
+      byUid.clear();
+      snap.docs.forEach((d) => byUid.set(d.id, { ...(d.data() as OnboardingCase), id: d.id }));
+      emit();
+    },
+    (err) => onError?.(err)
+  );
+
+  let unsubEmail: Unsubscribe = () => {};
+  const cleanEmail = email.trim().toLowerCase();
+  if (cleanEmail && emailVerified) {
+    const qEmail = query(
+      collection(db, "onboarding_cases"),
+      where("candidateEmail", "==", cleanEmail)
+    );
+    unsubEmail = onSnapshot(
+      qEmail,
+      (snap) => {
+        byEmail.clear();
+        snap.docs.forEach((d) => byEmail.set(d.id, { ...(d.data() as OnboardingCase), id: d.id }));
+        emit();
+      },
+      (err) => onError?.(err)
+    );
+  }
+
+  return () => {
+    unsubUid();
+    unsubEmail();
+  };
+}
+
+export function subscribeNewcomerTasks(
+  caseId: string,
+  onData: (tasks: NewcomerTask[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, "onboarding_cases", caseId, "newcomer_tasks"),
+    orderBy("sortOrder", "asc")
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(
+        snap.docs.map((d) => ({ ...(d.data() as NewcomerTask), id: d.id, caseId }))
+      );
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeAppointments(
+  caseId: string,
+  onData: (appointments: OnboardingAppointment[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, "onboarding_cases", caseId, "appointments"),
+    orderBy("date", "asc")
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(
+        snap.docs.map((d) => ({ ...(d.data() as OnboardingAppointment), id: d.id, caseId }))
+      );
     },
     (err) => onError?.(err)
   );
@@ -161,13 +284,17 @@ export interface CreateCaseInput {
   startDate: string;
   tutorName: string;
   managerName: string;
+  candidateEmail?: string;
+  welcomeInfo?: WelcomeInfo;
   notes: string;
 }
 
 export async function createOnboardingCaseWithTasks(
   input: CreateCaseInput,
   tasks: Omit<OnboardingTask, "id" | "caseId">[],
-  creatorUid: string
+  creatorUid: string,
+  newcomerTasks: Omit<NewcomerTask, "id" | "caseId">[] = [],
+  appointments: Omit<OnboardingAppointment, "id" | "caseId">[] = []
 ): Promise<string> {
   const batch = writeBatch(db);
   const caseRef = doc(collection(db, "onboarding_cases"));
@@ -183,11 +310,16 @@ export async function createOnboardingCaseWithTasks(
     tutorName: input.tutorName.trim().slice(0, 100),
     managerName: input.managerName.trim().slice(0, 100),
     managerUid: creatorUid,
+    candidateEmail: (input.candidateEmail || "").trim().toLowerCase().slice(0, 254),
+    linkedUid: "",
+    ...(input.welcomeInfo ? { welcomeInfo: input.welcomeInfo } : {}),
     status,
     notes: input.notes.trim().slice(0, 1000),
     totalTasks: tasks.length,
     doneTasks: 0,
     blockedTasks: 0,
+    newcomerTotalTasks: newcomerTasks.length,
+    newcomerDoneTasks: 0,
     createdByUid: creatorUid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -211,6 +343,44 @@ export async function createOnboardingCaseWithTasks(
     });
   });
 
+  newcomerTasks.forEach((nt, idx) => {
+    const ntRef = doc(collection(db, "onboarding_cases", caseRef.id, "newcomer_tasks"));
+    batch.set(ntRef, {
+      caseId: caseRef.id,
+      title: nt.title.slice(0, 160),
+      description: nt.description.slice(0, 600),
+      category: nt.category,
+      contactPerson: nt.contactPerson.slice(0, 100),
+      location: nt.location.slice(0, 120),
+      milestone: nt.milestone,
+      dueDate: nt.dueDate,
+      completed: nt.completed,
+      newcomerNote: nt.newcomerNote.slice(0, 600),
+      assignedByName: nt.assignedByName.slice(0, 80),
+      sortOrder: idx + 1,
+      updatedByUid: creatorUid,
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  appointments.forEach((appt) => {
+    const apptRef = doc(collection(db, "onboarding_cases", caseRef.id, "appointments"));
+    batch.set(apptRef, {
+      caseId: caseRef.id,
+      title: appt.title.slice(0, 140),
+      date: appt.date,
+      time: appt.time.slice(0, 10),
+      duration: appt.duration.slice(0, 30),
+      location: appt.location.slice(0, 120),
+      withPerson: appt.withPerson.slice(0, 120),
+      topic: appt.topic.slice(0, 500),
+      linkedTaskTitle: appt.linkedTaskTitle.slice(0, 160),
+      status: appt.status,
+      createdByUid: creatorUid,
+      updatedAt: serverTimestamp(),
+    });
+  });
+
   await batch.commit();
   return caseRef.id;
 }
@@ -220,14 +390,25 @@ export async function updateOnboardingCase(
   patch: Partial<
     Pick<
       OnboardingCase,
-      "fullName" | "unit" | "contractType" | "startDate" | "tutorName" | "managerName" | "status" | "notes"
+      | "fullName"
+      | "unit"
+      | "contractType"
+      | "startDate"
+      | "tutorName"
+      | "managerName"
+      | "candidateEmail"
+      | "linkedUid"
+      | "welcomeInfo"
+      | "status"
+      | "notes"
     >
   >
 ): Promise<void> {
-  await updateDoc(doc(db, "onboarding_cases", caseId), {
-    ...patch,
-    updatedAt: serverTimestamp(),
-  });
+  const cleanPatch: Record<string, unknown> = { ...patch, updatedAt: serverTimestamp() };
+  if (patch.candidateEmail !== undefined) {
+    cleanPatch.candidateEmail = patch.candidateEmail.trim().toLowerCase().slice(0, 254);
+  }
+  await updateDoc(doc(db, "onboarding_cases", caseId), cleanPatch);
 }
 
 export async function recalculateCaseCounters(caseId: string): Promise<void> {
@@ -311,11 +492,149 @@ export async function deleteTask(caseId: string, taskId: string): Promise<void> 
 }
 
 export async function deleteOnboardingCaseWithTasks(caseId: string): Promise<void> {
-  const tasksSnap = await getDocs(collection(db, "onboarding_cases", caseId, "tasks"));
+  const [tasksSnap, newcomerSnap, apptsSnap] = await Promise.all([
+    getDocs(collection(db, "onboarding_cases", caseId, "tasks")),
+    getDocs(collection(db, "onboarding_cases", caseId, "newcomer_tasks")),
+    getDocs(collection(db, "onboarding_cases", caseId, "appointments")),
+  ]);
   const batch = writeBatch(db);
   tasksSnap.forEach((d) => batch.delete(d.ref));
+  newcomerSnap.forEach((d) => batch.delete(d.ref));
+  apptsSnap.forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, "onboarding_cases", caseId));
   await batch.commit();
+}
+
+// ============================================================
+// Newcomer Missions (newcomer_tasks) & Appointments
+// ============================================================
+
+export async function recalculateNewcomerCounters(caseId: string): Promise<void> {
+  const snap = await getDocs(collection(db, "onboarding_cases", caseId, "newcomer_tasks"));
+  let done = 0;
+  snap.forEach((d) => {
+    if (d.data().completed === true) done += 1;
+  });
+  await updateDoc(doc(db, "onboarding_cases", caseId), {
+    newcomerTotalTasks: snap.size,
+    newcomerDoneTasks: done,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function addNewcomerTask(
+  caseId: string,
+  input: {
+    title: string;
+    description: string;
+    category: NewcomerTaskCategory;
+    contactPerson: string;
+    location: string;
+    milestone: NewcomerTask["milestone"];
+    dueDate: string;
+    assignedByName: string;
+    sortOrder: number;
+  },
+  actorUid: string
+): Promise<void> {
+  await addDoc(collection(db, "onboarding_cases", caseId, "newcomer_tasks"), {
+    caseId,
+    title: input.title.trim().slice(0, 160),
+    description: input.description.trim().slice(0, 600),
+    category: input.category,
+    contactPerson: input.contactPerson.trim().slice(0, 100),
+    location: input.location.trim().slice(0, 120),
+    milestone: input.milestone,
+    dueDate: input.dueDate,
+    completed: false,
+    newcomerNote: "",
+    assignedByName: input.assignedByName.trim().slice(0, 80) || "Direction MAS",
+    sortOrder: input.sortOrder,
+    updatedByUid: actorUid,
+    updatedAt: serverTimestamp(),
+  });
+  await recalculateNewcomerCounters(caseId);
+}
+
+export async function toggleNewcomerTask(
+  caseId: string,
+  taskId: string,
+  patch: { completed?: boolean; newcomerNote?: string },
+  actorUid: string,
+  newDoneCount?: number
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    updatedByUid: actorUid,
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.completed !== undefined) {
+    payload.completed = patch.completed;
+    if (patch.completed) {
+      payload.completedAt = serverTimestamp();
+    }
+  }
+  if (patch.newcomerNote !== undefined) {
+    payload.newcomerNote = patch.newcomerNote.slice(0, 600);
+  }
+  await updateDoc(doc(db, "onboarding_cases", caseId, "newcomer_tasks", taskId), payload);
+  if (newDoneCount !== undefined) {
+    await updateDoc(doc(db, "onboarding_cases", caseId), {
+      newcomerDoneTasks: Math.max(0, newDoneCount),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await recalculateNewcomerCounters(caseId);
+  }
+}
+
+export async function deleteNewcomerTask(caseId: string, taskId: string): Promise<void> {
+  await deleteDoc(doc(db, "onboarding_cases", caseId, "newcomer_tasks", taskId));
+  await recalculateNewcomerCounters(caseId);
+}
+
+export async function addAppointment(
+  caseId: string,
+  input: {
+    title: string;
+    date: string;
+    time: string;
+    duration: string;
+    location: string;
+    withPerson: string;
+    topic: string;
+    linkedTaskTitle: string;
+  },
+  actorUid: string
+): Promise<void> {
+  await addDoc(collection(db, "onboarding_cases", caseId, "appointments"), {
+    caseId,
+    title: input.title.trim().slice(0, 140),
+    date: input.date,
+    time: input.time.trim().slice(0, 10),
+    duration: input.duration.trim().slice(0, 30),
+    location: input.location.trim().slice(0, 120),
+    withPerson: input.withPerson.trim().slice(0, 120),
+    topic: input.topic.trim().slice(0, 500),
+    linkedTaskTitle: input.linkedTaskTitle.trim().slice(0, 160),
+    status: "scheduled",
+    createdByUid: actorUid,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateAppointmentStatus(
+  caseId: string,
+  apptId: string,
+  status: AppointmentStatus
+): Promise<void> {
+  await updateDoc(doc(db, "onboarding_cases", caseId, "appointments", apptId), {
+    status,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteAppointment(caseId: string, apptId: string): Promise<void> {
+  await deleteDoc(doc(db, "onboarding_cases", caseId, "appointments", apptId));
 }
 
 export function subscribeContacts(
@@ -372,9 +691,11 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
   const existing = await getDocs(collection(db, "onboarding_cases"));
   if (!existing.empty) return 0;
 
-  const { cases, tasksByCase } = buildDemoData();
+  const { cases, tasksByCase, newcomerTasksByCase, appointmentsByCase } = buildDemoData();
   for (const c of cases) {
     const tasks = tasksByCase[c.id] || [];
+    const newcomerTasks = newcomerTasksByCase[c.id] || [];
+    const appointments = appointmentsByCase[c.id] || [];
     const batch = writeBatch(db);
     const caseRef = doc(collection(db, "onboarding_cases"));
     batch.set(caseRef, {
@@ -387,11 +708,16 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
       tutorName: c.tutorName,
       managerName: c.managerName,
       managerUid: creatorUid,
+      candidateEmail: c.candidateEmail || "",
+      linkedUid: "",
+      ...(c.welcomeInfo ? { welcomeInfo: c.welcomeInfo } : {}),
       status: c.status,
       notes: c.notes,
       totalTasks: tasks.length,
       doneTasks: tasks.filter((t) => t.status === "done").length,
       blockedTasks: tasks.filter((t) => t.status === "blocked").length,
+      newcomerTotalTasks: newcomerTasks.length,
+      newcomerDoneTasks: newcomerTasks.filter((t) => t.completed).length,
       createdByUid: creatorUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -410,6 +736,42 @@ export async function seedDemoCasesIfEmpty(creatorUid: string): Promise<number> 
         note: t.note,
         sortOrder: idx + 1,
         updatedByUid: creatorUid,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    newcomerTasks.forEach((nt, idx) => {
+      const ntRef = doc(collection(db, "onboarding_cases", caseRef.id, "newcomer_tasks"));
+      batch.set(ntRef, {
+        caseId: caseRef.id,
+        title: nt.title,
+        description: nt.description,
+        category: nt.category,
+        contactPerson: nt.contactPerson,
+        location: nt.location,
+        milestone: nt.milestone,
+        dueDate: nt.dueDate,
+        completed: nt.completed,
+        newcomerNote: nt.newcomerNote,
+        assignedByName: nt.assignedByName,
+        sortOrder: idx + 1,
+        updatedByUid: creatorUid,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    appointments.forEach((appt) => {
+      const aRef = doc(collection(db, "onboarding_cases", caseRef.id, "appointments"));
+      batch.set(aRef, {
+        caseId: caseRef.id,
+        title: appt.title,
+        date: appt.date,
+        time: appt.time,
+        duration: appt.duration,
+        location: appt.location,
+        withPerson: appt.withPerson,
+        topic: appt.topic,
+        linkedTaskTitle: appt.linkedTaskTitle,
+        status: appt.status,
+        createdByUid: creatorUid,
         updatedAt: serverTimestamp(),
       });
     });

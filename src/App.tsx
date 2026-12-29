@@ -10,6 +10,7 @@ import { CaseDetailSheet } from "./components/CaseDetailSheet";
 import { AddDocumentSheet } from "./components/AddDocumentSheet";
 import { DocumentPreviewSheet } from "./components/DocumentPreviewSheet";
 import { HomePage } from "./pages/HomePage";
+import { NewcomerPage } from "./pages/NewcomerPage";
 import { RolesPage } from "./pages/RolesPage";
 import { ToolkitPage } from "./pages/ToolkitPage";
 import { BdpmPanel } from "./components/BdpmPanel";
@@ -18,28 +19,44 @@ import { TrackerPage } from "./pages/TrackerPage";
 import { AccountPage } from "./pages/AccountPage";
 import { JOB_ROLES } from "./data/roles";
 import { DEFAULT_DOCUMENTS } from "./data/defaultDocuments";
-import { buildDemoData, buildTasksForArrival } from "./data/onboardingTemplates";
+import {
+  buildDefaultAppointments,
+  buildDemoData,
+  buildNewcomerTasksForArrival,
+  buildTasksForArrival,
+} from "./data/onboardingTemplates";
 import { ensureUserProfile, subscribeToAuth } from "./services/authService";
 import {
+  addAppointment,
   addCustomTask,
+  addNewcomerTask,
   createDocument,
   createOnboardingCaseWithTasks,
+  deleteAppointment,
   deleteDocument,
+  deleteNewcomerTask,
   deleteOnboardingCaseWithTasks,
   deleteTask,
   fetchDocumentFileDataUrl,
+  saveQuizScores,
   saveUserProgress,
   seedDefaultContactsIfEmpty,
   seedDefaultDocumentsIfEmpty,
   seedDemoCasesIfEmpty,
   subscribeAllUsers,
+  subscribeAppointments,
   subscribeCaseTasks,
   subscribeContacts,
   subscribeDocuments,
+  subscribeMyOnboardingCases,
+  subscribeNewcomerTasks,
   subscribeOnboardingCases,
   subscribeUserProfile,
   subscribeUserProgress,
+  toggleNewcomerTask,
+  updateAppointmentStatus,
   updateDocument,
+  updateOnboardingCase,
   updateOwnJobRole,
   updateTaskStatusAndNote,
   updateUserAccessRole,
@@ -48,12 +65,17 @@ import {
 } from "./services/firestoreService";
 import type {
   AccessRole,
+  AppointmentStatus,
   MasContact,
   MasDocument,
   MilestoneKey,
   NavTab,
+  NewcomerTask,
+  NewcomerTaskCategory,
+  OnboardingAppointment,
   OnboardingCase,
   OnboardingTask,
+  QuizResultMap,
   StakeholderKey,
   TaskStatus,
   UserProfile,
@@ -62,6 +84,7 @@ import type {
 const LOCAL_CHECKS_KEY = "mas-accueil-checks-v1";
 const LOCAL_ROLE_KEY = "mas-accueil-role-v1";
 const LOCAL_THEME_KEY = "mas-accueil-theme-v1";
+const LOCAL_QUIZ_KEY = "mas-accueil-quiz-v1";
 
 function readLocalChecks(): string[] {
   try {
@@ -70,6 +93,16 @@ function readLocalChecks(): string[] {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
+  }
+}
+
+function readLocalQuizScores(): QuizResultMap {
+  try {
+    const raw = localStorage.getItem(LOCAL_QUIZ_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? (parsed as QuizResultMap) : {};
+  } catch {
+    return {};
   }
 }
 
@@ -99,6 +132,7 @@ export default function App() {
     }
   });
   const [checkedItems, setCheckedItems] = useState<string[]>(readLocalChecks);
+  const [quizScores, setQuizScores] = useState<QuizResultMap>(readLocalQuizScores);
 
   // Contacts state
   const [contacts, setContacts] = useState<MasContact[]>([]);
@@ -124,15 +158,24 @@ export default function App() {
   const [demoTasksByCase, setDemoTasksByCase] = useState<Record<string, OnboardingTask[]>>(
     initialDemo.tasksByCase
   );
+  const [demoNewcomerTasksByCase, setDemoNewcomerTasksByCase] = useState<Record<string, NewcomerTask[]>>(
+    initialDemo.newcomerTasksByCase
+  );
+  const [demoAppointmentsByCase, setDemoAppointmentsByCase] = useState<Record<string, OnboardingAppointment[]>>(
+    initialDemo.appointmentsByCase
+  );
 
-  // Live Firestore state (used when signed in with staff permissions)
+  // Live Firestore state
   const [liveCases, setLiveCases] = useState<OnboardingCase[]>([]);
   const [liveTasksByCase, setLiveTasksByCase] = useState<Record<string, OnboardingTask[]>>({});
+  const [liveNewcomerTasksByCase, setLiveNewcomerTasksByCase] = useState<Record<string, NewcomerTask[]>>({});
+  const [liveAppointmentsByCase, setLiveAppointmentsByCase] = useState<Record<string, OnboardingAppointment[]>>({});
 
   // Sheets & UI state
   const [searchOpen, setSearchOpen] = useState(false);
   const [openRoleId, setOpenRoleId] = useState<string | null>(null);
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  const [selectedNewcomerCaseId, setSelectedNewcomerCaseId] = useState<string | null>(null);
   const [newArrivalOpen, setNewArrivalOpen] = useState(false);
   const [newArrivalDefaultRole, setNewArrivalDefaultRole] = useState<string>("as-aes-amp");
   const [toast, setToast] = useState<string | null>(null);
@@ -144,7 +187,6 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3000);
   };
 
-  // Apply theme attribute
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     try {
@@ -154,7 +196,6 @@ export default function App() {
     }
   }, [theme]);
 
-  // Global Ctrl+K / Cmd+K search shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -175,6 +216,8 @@ export default function App() {
         setAllUsers([]);
         setLiveCases([]);
         setLiveTasksByCase({});
+        setLiveNewcomerTasksByCase({});
+        setLiveAppointmentsByCase({});
         setLiveDocs([]);
         setContacts([]);
         return;
@@ -199,6 +242,9 @@ export default function App() {
       if (progress?.checkedItems) {
         setCheckedItems(progress.checkedItems);
       }
+      if (progress?.quizScores) {
+        setQuizScores(progress.quizScores);
+      }
     });
     const unsubContacts = subscribeContacts(setContacts);
     const unsubDocs = subscribeDocuments(setLiveDocs);
@@ -218,30 +264,53 @@ export default function App() {
     userProfile?.accessRole === "cadre" || userProfile?.accessRole === "admin";
   const isAdmin = userProfile?.accessRole === "admin";
 
-  // Onboarding cases & tasks subscriptions (staff only)
+  // Onboarding cases subscription: ALL for staff, OWN (linkedUid / verified email) for newcomers
   useEffect(() => {
-    if (!authUser || !isStaff) {
+    if (!authUser) {
       setLiveCases([]);
       return;
     }
-    const unsub = subscribeOnboardingCases(setLiveCases, () => {
-      showToast("Droits insuffisants pour lire les dossiers.");
-    });
-    return unsub;
+    if (isStaff) {
+      return subscribeOnboardingCases(setLiveCases, () => {
+        showToast("Droits insuffisants pour lire les dossiers.");
+      });
+    }
+    return subscribeMyOnboardingCases(
+      authUser.uid,
+      authUser.email || "",
+      authUser.emailVerified,
+      setLiveCases
+    );
   }, [authUser, isStaff]);
 
+  // Subcollections (tasks, newcomer_tasks, appointments) for visible live cases
   useEffect(() => {
-    if (!authUser || !isStaff || liveCases.length === 0) {
+    if (!authUser || liveCases.length === 0) {
       setLiveTasksByCase({});
+      setLiveNewcomerTasksByCase({});
+      setLiveAppointmentsByCase({});
       return;
     }
-    const unsubs = liveCases.map((c) =>
-      subscribeCaseTasks(c.id, (tasks) => {
-        setLiveTasksByCase((prev) => ({ ...prev, [c.id]: tasks }));
-      })
-    );
+    const unsubs: Array<() => void> = [];
+    for (const c of liveCases) {
+      unsubs.push(
+        subscribeCaseTasks(c.id, (tasks) => {
+          setLiveTasksByCase((prev) => ({ ...prev, [c.id]: tasks }));
+        })
+      );
+      unsubs.push(
+        subscribeNewcomerTasks(c.id, (nt) => {
+          setLiveNewcomerTasksByCase((prev) => ({ ...prev, [c.id]: nt }));
+        })
+      );
+      unsubs.push(
+        subscribeAppointments(c.id, (appts) => {
+          setLiveAppointmentsByCase((prev) => ({ ...prev, [c.id]: appts }));
+        })
+      );
+    }
     return () => unsubs.forEach((u) => u());
-  }, [authUser, isStaff, liveCases]);
+  }, [authUser, liveCases]);
 
   // Admin users list subscription
   useEffect(() => {
@@ -252,18 +321,22 @@ export default function App() {
     return subscribeAllUsers(setAllUsers);
   }, [authUser, isAdmin]);
 
-  // Decide data source: live Firestore for authenticated staff/users, demo preview otherwise
+  // Decide data sources
   const useLiveTracker = Boolean(authUser && isStaff);
+  const useLiveNewcomer = Boolean(authUser);
   const useLiveDocs = Boolean(authUser);
-  const cases = useLiveTracker ? liveCases : demoCases;
-  const tasksByCase = useLiveTracker ? liveTasksByCase : demoTasksByCase;
+
+  const cases = useLiveNewcomer ? liveCases : demoCases;
+  const tasksByCase = useLiveNewcomer ? liveTasksByCase : demoTasksByCase;
+  const newcomerTasksByCase = useLiveNewcomer ? liveNewcomerTasksByCase : demoNewcomerTasksByCase;
+  const appointmentsByCase = useLiveNewcomer ? liveAppointmentsByCase : demoAppointmentsByCase;
   const documents = useLiveDocs ? liveDocs : demoDocs;
 
-  const canCreateCase = useLiveTracker ? isCadreOrAdmin : true;
+  const canCreateCase = useLiveTracker ? isCadreOrAdmin : !authUser;
   const canManageDocs = useLiveDocs ? isCadreOrAdmin : true;
 
   const canUpdateTask = (task: OnboardingTask): boolean => {
-    if (!useLiveTracker) return true;
+    if (!useLiveTracker) return !authUser;
     if (isCadreOrAdmin) return true;
     if (
       userProfile?.accessRole === "intervenant" &&
@@ -305,6 +378,30 @@ export default function App() {
     });
   };
 
+  const handleSaveQuizScore = (quizId: string, score: number, total: number) => {
+    const pct = total ? Math.round((score / total) * 100) : 0;
+    setQuizScores((prev) => {
+      const prevBest = prev[quizId]?.bestPct ?? 0;
+      const next: QuizResultMap = {
+        ...prev,
+        [quizId]: {
+          score,
+          total,
+          bestPct: Math.max(prevBest, pct),
+        },
+      };
+      try {
+        localStorage.setItem(LOCAL_QUIZ_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      if (authUser) {
+        void saveQuizScores(authUser.uid, selectedRoleId, checkedItems, next).catch(() => {});
+      }
+      return next;
+    });
+  };
+
   // Document handlers
   const handleCreateDoc = async (input: CreateDocumentInput, fileDataUrl?: string) => {
     if (useLiveDocs && authUser) {
@@ -313,10 +410,7 @@ export default function App() {
       return;
     }
     const localId = `demo-doc-${Date.now()}`;
-    setDemoDocs((prev) => [
-      { ...input, id: localId, createdByUid: "demo" },
-      ...prev,
-    ]);
+    setDemoDocs((prev) => [{ ...input, id: localId, createdByUid: "demo" }, ...prev]);
     if (fileDataUrl) {
       setDemoDocFiles((prev) => ({ ...prev, [localId]: fileDataUrl }));
     }
@@ -345,9 +439,7 @@ export default function App() {
       showToast(docItem.pinned ? "Document désépinglé." : "Document épinglé.");
       return;
     }
-    setDemoDocs((prev) =>
-      prev.map((d) => (d.id === docItem.id ? { ...d, pinned: !d.pinned } : d))
-    );
+    setDemoDocs((prev) => prev.map((d) => (d.id === docItem.id ? { ...d, pinned: !d.pinned } : d)));
   };
 
   const handleDeleteDoc = async (docItem: MasDocument) => {
@@ -369,25 +461,45 @@ export default function App() {
     showToast(count > 0 ? `${count} documents modèles ajoutés.` : "Des documents existent déjà.");
   };
 
+  // Onboarding case handlers
   const handleCreateCase = async (input: CreateCaseInput) => {
     const generated = buildTasksForArrival(input.jobRoleId, input.contractType, input.startDate);
+    const newcomerGenerated = buildNewcomerTasksForArrival(
+      input.jobRoleId,
+      input.contractType,
+      input.startDate,
+      input.managerName || "Direction MAS"
+    );
+    const defaultAppts = buildDefaultAppointments(
+      input.startDate,
+      input.managerName || "Cadre d'accueil",
+      input.tutorName || "Tuteur·rice"
+    );
+
     if (useLiveTracker && authUser) {
-      const newId = await createOnboardingCaseWithTasks(input, generated, authUser.uid);
+      const newId = await createOnboardingCaseWithTasks(
+        input,
+        generated,
+        authUser.uid,
+        newcomerGenerated,
+        defaultAppts
+      );
       setOpenCaseId(newId);
       setActiveTab("suivi");
-      showToast(`Dossier créé (${generated.length} tâches générées).`);
+      showToast(`Dossier créé (${generated.length} tâches équipes + ${newcomerGenerated.length} missions).`);
       return;
     }
 
     const caseId = `demo-${Date.now()}`;
-    const mappedTasks: OnboardingTask[] = generated.map((t, idx) => ({
-      ...t,
-      id: `${caseId}-t-${idx + 1}`,
-      caseId,
-    }));
+    const mappedTasks: OnboardingTask[] = generated.map((t, idx) => ({ ...t, id: `${caseId}-t-${idx + 1}`, caseId }));
+    const mappedNewcomer: NewcomerTask[] = newcomerGenerated.map((nt, idx) => ({ ...nt, id: `${caseId}-nt-${idx + 1}`, caseId }));
+    const mappedAppts: OnboardingAppointment[] = defaultAppts.map((a, idx) => ({ ...a, id: `${caseId}-a-${idx + 1}`, caseId }));
     const newCase: OnboardingCase = {
       id: caseId,
       fullName: input.fullName,
+      candidateEmail: input.candidateEmail || "",
+      linkedUid: "",
+      welcomeInfo: input.welcomeInfo,
       jobRoleId: input.jobRoleId,
       jobRoleTitle: input.jobRoleTitle,
       unit: input.unit,
@@ -401,13 +513,30 @@ export default function App() {
       totalTasks: mappedTasks.length,
       doneTasks: 0,
       blockedTasks: 0,
+      newcomerTotalTasks: mappedNewcomer.length,
+      newcomerDoneTasks: 0,
       createdByUid: "demo",
     };
     setDemoCases((prev) => [...prev, newCase]);
     setDemoTasksByCase((prev) => ({ ...prev, [caseId]: mappedTasks }));
+    setDemoNewcomerTasksByCase((prev) => ({ ...prev, [caseId]: mappedNewcomer }));
+    setDemoAppointmentsByCase((prev) => ({ ...prev, [caseId]: mappedAppts }));
     setOpenCaseId(caseId);
     setActiveTab("suivi");
-    showToast(`Aperçu créé en local (${generated.length} tâches).`);
+    showToast(`Aperçu créé en local (${generated.length} tâches + ${mappedNewcomer.length} missions).`);
+  };
+
+  const handleUpdateCase = async (
+    caseId: string,
+    patch: Partial<Pick<OnboardingCase, "candidateEmail" | "welcomeInfo" | "tutorName" | "managerName">>
+  ) => {
+    if (useLiveTracker) {
+      await updateOnboardingCase(caseId, patch);
+      showToast("Informations d'accueil enregistrées.");
+      return;
+    }
+    setDemoCases((prev) => prev.map((c) => (c.id === caseId ? { ...c, ...patch } : c)));
+    showToast("Informations d'accueil mises à jour (aperçu).");
   };
 
   const handleUpdateTask = async (
@@ -422,9 +551,7 @@ export default function App() {
     }
 
     setDemoTasksByCase((prev) => {
-      const updated = (prev[caseId] || []).map((t) =>
-        t.id === taskId ? { ...t, ...patch } : t
-      );
+      const updated = (prev[caseId] || []).map((t) => (t.id === taskId ? { ...t, ...patch } : t));
       const doneTasks = updated.filter((t) => t.status === "done").length;
       const blockedTasks = updated.filter((t) => t.status === "blocked").length;
       setDemoCases((prevCases) =>
@@ -453,7 +580,6 @@ export default function App() {
       showToast("Tâche ajoutée.");
       return;
     }
-
     const newTask: OnboardingTask = {
       ...input,
       id: `${caseId}-custom-${Date.now()}`,
@@ -490,6 +616,155 @@ export default function App() {
     });
   };
 
+  // Newcomer mission handlers
+  const handleAddNewcomerTask = async (
+    caseId: string,
+    input: {
+      title: string;
+      description: string;
+      category: NewcomerTaskCategory;
+      contactPerson: string;
+      location: string;
+      milestone: MilestoneKey;
+      dueDate: string;
+      assignedByName: string;
+      sortOrder: number;
+    }
+  ) => {
+    if (useLiveTracker && authUser) {
+      await addNewcomerTask(caseId, input, authUser.uid);
+      showToast("Mission transmise à l'accueilli.");
+      return;
+    }
+    const newMission: NewcomerTask = {
+      ...input,
+      id: `${caseId}-nt-${Date.now()}`,
+      caseId,
+      completed: false,
+      newcomerNote: "",
+      updatedByUid: "demo",
+    };
+    setDemoNewcomerTasksByCase((prev) => {
+      const updated = [...(prev[caseId] || []), newMission];
+      setDemoCases((prevCases) =>
+        prevCases.map((c) => (c.id === caseId ? { ...c, newcomerTotalTasks: updated.length } : c))
+      );
+      return { ...prev, [caseId]: updated };
+    });
+    showToast("Mission ajoutée (aperçu).");
+  };
+
+  const handleToggleNewcomerTask = async (
+    caseId: string,
+    taskId: string,
+    patch: { completed?: boolean; newcomerNote?: string }
+  ) => {
+    const currentList = newcomerTasksByCase[caseId] || [];
+    const computedDone = currentList.reduce((acc, m) => {
+      const done = m.id === taskId && patch.completed !== undefined ? patch.completed : m.completed;
+      return acc + (done ? 1 : 0);
+    }, 0);
+
+    if (useLiveNewcomer && authUser) {
+      await toggleNewcomerTask(caseId, taskId, patch, authUser.uid, computedDone);
+      if (patch.completed === true) showToast("Bravo, mission validée !");
+      else if (patch.newcomerNote !== undefined) showToast("Retour transmis.");
+      return;
+    }
+
+    setDemoNewcomerTasksByCase((prev) => {
+      const updated = (prev[caseId] || []).map((m) => (m.id === taskId ? { ...m, ...patch } : m));
+      const done = updated.filter((m) => m.completed).length;
+      setDemoCases((prevCases) =>
+        prevCases.map((c) =>
+          c.id === caseId ? { ...c, newcomerTotalTasks: updated.length, newcomerDoneTasks: done } : c
+        )
+      );
+      return { ...prev, [caseId]: updated };
+    });
+    if (patch.completed === true) showToast("Bravo, mission validée !");
+  };
+
+  const handleDeleteNewcomerTask = async (caseId: string, taskId: string) => {
+    if (useLiveTracker) {
+      await deleteNewcomerTask(caseId, taskId);
+      showToast("Mission supprimée.");
+      return;
+    }
+    setDemoNewcomerTasksByCase((prev) => {
+      const updated = (prev[caseId] || []).filter((m) => m.id !== taskId);
+      const done = updated.filter((m) => m.completed).length;
+      setDemoCases((prevCases) =>
+        prevCases.map((c) =>
+          c.id === caseId ? { ...c, newcomerTotalTasks: updated.length, newcomerDoneTasks: done } : c
+        )
+      );
+      return { ...prev, [caseId]: updated };
+    });
+  };
+
+  // Appointment handlers
+  const handleAddAppointment = async (
+    caseId: string,
+    input: {
+      title: string;
+      date: string;
+      time: string;
+      duration: string;
+      location: string;
+      withPerson: string;
+      topic: string;
+      linkedTaskTitle: string;
+    }
+  ) => {
+    if (useLiveTracker && authUser) {
+      await addAppointment(caseId, input, authUser.uid);
+      showToast("Rendez-vous planifié et visible par l'accueilli.");
+      return;
+    }
+    const appt: OnboardingAppointment = {
+      ...input,
+      id: `${caseId}-appt-${Date.now()}`,
+      caseId,
+      status: "scheduled",
+      createdByUid: "demo",
+    };
+    setDemoAppointmentsByCase((prev) => ({
+      ...prev,
+      [caseId]: [...(prev[caseId] || []), appt].sort((a, b) => a.date.localeCompare(b.date)),
+    }));
+    showToast("Rendez-vous ajouté (aperçu).");
+  };
+
+  const handleUpdateAppointmentStatus = async (
+    caseId: string,
+    apptId: string,
+    status: AppointmentStatus
+  ) => {
+    if (useLiveNewcomer) {
+      await updateAppointmentStatus(caseId, apptId, status);
+      showToast(status === "confirmed" ? "Présence confirmée !" : "Statut RDV mis à jour.");
+      return;
+    }
+    setDemoAppointmentsByCase((prev) => ({
+      ...prev,
+      [caseId]: (prev[caseId] || []).map((a) => (a.id === apptId ? { ...a, status } : a)),
+    }));
+    if (status === "confirmed") showToast("Présence confirmée !");
+  };
+
+  const handleDeleteAppointment = async (caseId: string, apptId: string) => {
+    if (useLiveTracker) {
+      await deleteAppointment(caseId, apptId);
+      showToast("Rendez-vous supprimé.");
+      return;
+    }
+    setDemoAppointmentsByCase((prev) => ({
+      ...prev,
+      [caseId]: (prev[caseId] || []).filter((a) => a.id !== apptId),
+    }));
+  };
+
   const handleDeleteCase = async (caseId: string) => {
     if (useLiveTracker) {
       await deleteOnboardingCaseWithTasks(caseId);
@@ -498,6 +773,16 @@ export default function App() {
     }
     setDemoCases((prev) => prev.filter((c) => c.id !== caseId));
     setDemoTasksByCase((prev) => {
+      const copy = { ...prev };
+      delete copy[caseId];
+      return copy;
+    });
+    setDemoNewcomerTasksByCase((prev) => {
+      const copy = { ...prev };
+      delete copy[caseId];
+      return copy;
+    });
+    setDemoAppointmentsByCase((prev) => {
       const copy = { ...prev };
       delete copy[caseId];
       return copy;
@@ -557,6 +842,26 @@ export default function App() {
             />
           )}
 
+          {activeTab === "parcours" && (
+            <NewcomerPage
+              cases={cases}
+              selectedCaseId={selectedNewcomerCaseId}
+              onSelectCaseId={setSelectedNewcomerCaseId}
+              showCaseSwitcher={!authUser || isStaff}
+              isLiveSync={useLiveNewcomer}
+              tasksByCase={tasksByCase}
+              newcomerTasksByCase={newcomerTasksByCase}
+              appointmentsByCase={appointmentsByCase}
+              quizScores={quizScores}
+              onSaveQuizScore={handleSaveQuizScore}
+              onToggleNewcomerTask={handleToggleNewcomerTask}
+              onConfirmAppointment={(caseId, apptId) =>
+                handleUpdateAppointmentStatus(caseId, apptId, "confirmed")
+              }
+              onGoToAccount={() => setActiveTab("compte")}
+            />
+          )}
+
           {activeTab === "metiers" && (
             <RolesPage
               checkedItems={checkedItems}
@@ -596,6 +901,10 @@ export default function App() {
                 setNewArrivalOpen(true);
               }}
               onOpenCase={(id) => setOpenCaseId(id)}
+              onOpenNewcomerView={(id) => {
+                setSelectedNewcomerCaseId(id);
+                setActiveTab("parcours");
+              }}
               onQuickUpdateTaskStatus={(caseId, taskId, status) =>
                 handleUpdateTask(caseId, taskId, { status })
               }
@@ -659,12 +968,25 @@ export default function App() {
       <CaseDetailSheet
         onboardingCase={openCase}
         tasks={openCase ? tasksByCase[openCase.id] || [] : []}
+        newcomerTasks={openCase ? newcomerTasksByCase[openCase.id] || [] : []}
+        appointments={openCase ? appointmentsByCase[openCase.id] || [] : []}
         canManage={canCreateCase}
         canUpdateTask={canUpdateTask}
+        onUpdateCase={handleUpdateCase}
         onUpdateTask={handleUpdateTask}
         onAddTask={handleAddCustomTask}
         onDeleteTask={handleDeleteTask}
+        onAddNewcomerTask={handleAddNewcomerTask}
+        onToggleNewcomerTask={handleToggleNewcomerTask}
+        onDeleteNewcomerTask={handleDeleteNewcomerTask}
+        onAddAppointment={handleAddAppointment}
+        onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
+        onDeleteAppointment={handleDeleteAppointment}
         onDeleteCase={handleDeleteCase}
+        onOpenNewcomerPreview={(id) => {
+          setSelectedNewcomerCaseId(id);
+          setActiveTab("parcours");
+        }}
         onClose={() => setOpenCaseId(null)}
       />
 

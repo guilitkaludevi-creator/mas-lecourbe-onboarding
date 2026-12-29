@@ -1,4 +1,4 @@
-import { ArrowRight, Briefcase, Building2, ClipboardCheck, Compass, FileText, HeartHandshake } from "lucide-react";
+import { ArrowRight, Briefcase, Building2, ClipboardCheck, Compass, FileText, HeartHandshake, Sparkles } from "lucide-react";
 import { ProgressRing } from "../components/ProgressRing";
 import { RoleIcon } from "../components/RoleIcon";
 import { InfoTip } from "../components/InfoTip";
@@ -71,17 +71,18 @@ export function HomePage({
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => onOpenRole(myRole.id)}
+              onClick={() => onNavigate("parcours")}
             >
-              Ma fiche {myRole.shortLabel}
+              <Sparkles size={17} />
+              Mon parcours d'arrivée
               <ArrowRight size={17} />
             </button>
             <button
               type="button"
               className="btn btn-glass"
-              onClick={() => onNavigate("suivi")}
+              onClick={() => onOpenRole(myRole.id)}
             >
-              Suivi arrivées
+              Ma fiche {myRole.shortLabel}
             </button>
           </div>
         </div>

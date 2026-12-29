@@ -24,6 +24,7 @@ rules_version = '2';
 //   - jobRoleId: string (required, 1..64 chars)
 //   - checkedItems: list (required, <= 200 items; non-empty first element string <= 100 chars)
 //   - notes: string (optional, <= 1000 chars)
+//   - quizScores: map (optional, <= 20 entries)
 //   - updatedAt: timestamp (required, == request.time on write)
 //
 // Collection: onboarding_cases/{caseId}
@@ -38,11 +39,16 @@ rules_version = '2';
 //   - tutorName: string (required, 0..100 chars)
 //   - managerName: string (required, 0..100 chars)
 //   - managerUid: string (required, 1..128 chars, == request.auth.uid on create)
+//   - candidateEmail: string (optional, '' or valid email <= 254 chars)
+//   - linkedUid: string (optional, 0..128 chars)
+//   - welcomeInfo: map (optional, exact keys: welcomerName, welcomerRole, arrivalTime, meetingPoint, welcomeMessage, mealTime, mealLocation, mealCompanions, mealNote; strings <= 120 except welcomeMessage <= 600 and mealNote <= 400)
 //   - status: string enum ['planned', 'active', 'completed', 'archived'] (required)
 //   - notes: string (required, 0..1000 chars)
 //   - totalTasks: int (required, 0..500)
 //   - doneTasks: int (required, 0..500, doneTasks + blockedTasks <= totalTasks)
 //   - blockedTasks: int (required, 0..500, doneTasks + blockedTasks <= totalTasks)
+//   - newcomerTotalTasks: int (optional, 0..200)
+//   - newcomerDoneTasks: int (optional, 0..200, newcomerDoneTasks <= newcomerTotalTasks when both present)
 //   - createdByUid: string (required, immutable, 1..128 chars, == request.auth.uid on create)
 //   - createdAt: timestamp (required, immutable, == request.time on create)
 //   - updatedAt: timestamp (required, == request.time on write)
@@ -64,6 +70,41 @@ rules_version = '2';
 //   - updatedAt: timestamp (required, == request.time on write)
 //   - completedByUid: string (optional, 1..128 chars, == request.auth.uid when changed)
 //   - completedAt: timestamp (optional, == request.time when changed)
+//
+// Subcollection: onboarding_cases/{caseId}/newcomer_tasks/{taskId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - caseId: string (required, immutable, == caseId)
+//   - title: string (required, 1..160 chars)
+//   - description: string (required, 0..600 chars)
+//   - category: string enum ['document', 'rencontre', 'admin', 'terrain', 'formation'] (required)
+//   - contactPerson: string (required, 0..100 chars)
+//   - location: string (required, 0..120 chars)
+//   - milestone: string enum ['J-15', 'J-7', 'J-1', 'J0', 'J+7', 'J+30', 'J+60'] (required)
+//   - dueDate: string (required, YYYY-MM-DD format)
+//   - completed: bool (required)
+//   - completedAt: timestamp (optional, == request.time when changed)
+//   - newcomerNote: string (required, 0..600 chars)
+//   - assignedByName: string (required, 1..80 chars)
+//   - sortOrder: int (required, 0..1000)
+//   - updatedByUid: string (required, 1..128 chars, == request.auth.uid on write)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Subcollection: onboarding_cases/{caseId}/appointments/{apptId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - caseId: string (required, immutable, == caseId)
+//   - title: string (required, 1..140 chars)
+//   - date: string (required, YYYY-MM-DD format)
+//   - time: string (required, 0..10 chars)
+//   - duration: string (required, 0..30 chars)
+//   - location: string (required, 0..120 chars)
+//   - withPerson: string (required, 0..120 chars)
+//   - topic: string (required, 0..500 chars)
+//   - linkedTaskTitle: string (required, 0..160 chars)
+//   - status: string enum ['scheduled', 'confirmed', 'done', 'cancelled'] (required)
+//   - createdByUid: string (required, immutable, 1..128 chars, == request.auth.uid on create)
+//   - updatedAt: timestamp (required, == request.time on write)
 //
 // Collection: mas_contacts/{contactId}
 // Document ID: Auto-generated Firestore ID
@@ -108,13 +149,18 @@ rules_version = '2';
 // Queries Aligned:
 //   - users: orderBy('displayName', 'asc') -> admin read
 //   - onboarding_cases: orderBy('startDate', 'asc') -> staff read
-//   - onboarding_cases/{caseId}/tasks: orderBy('sortOrder', 'asc') -> staff read (parent case must exist)
+//   - onboarding_cases: where('linkedUid', '==', uid) -> matched newcomer read
+//   - onboarding_cases: where('candidateEmail', '==', verifiedLowerEmail) -> matched newcomer read
+//   - onboarding_cases/{caseId}/tasks: orderBy('sortOrder', 'asc') -> staff or matched newcomer read (parent case must exist)
+//   - onboarding_cases/{caseId}/newcomer_tasks: orderBy('sortOrder', 'asc') -> staff or matched newcomer read (parent case must exist)
+//   - onboarding_cases/{caseId}/appointments: orderBy('date', 'asc') -> staff or matched newcomer read (parent case must exist)
 //   - mas_contacts: orderBy('sortOrder', 'asc') -> authenticated read
 //   - mas_documents: orderBy('updatedAt', 'desc') -> authenticated read
 //
-// Note (prototype): Case counters (totalTasks, doneTasks, blockedTasks) are
-// recalculated client-side after task writes; for hardened production scale,
-// consider enforcing them via Cloud Functions triggers or aggregate count() queries.
+// Note (prototype): Case counters (totalTasks, doneTasks, blockedTasks,
+// newcomerTotalTasks, newcomerDoneTasks) are updated client-side after task
+// writes; for hardened production scale, consider enforcing them via Cloud
+// Functions triggers or aggregate count() queries.
 // ===============================================================
 
 service cloud.firestore {
@@ -233,6 +279,50 @@ service cloud.firestore {
       return existsAfter(/databases/$(database)/documents/onboarding_cases/$(caseId));
     }
 
+    function isCaseNewcomer(caseData) {
+      return isAuthenticated()
+        && (
+          ('linkedUid' in caseData
+            && caseData.linkedUid is string
+            && caseData.linkedUid != ''
+            && caseData.linkedUid == request.auth.uid)
+          || ('candidateEmail' in caseData
+            && caseData.candidateEmail is string
+            && caseData.candidateEmail != ''
+            && 'email' in request.auth.token
+            && request.auth.token.email is string
+            && request.auth.token.email_verified == true
+            && (
+              request.auth.token.email.lower() == caseData.candidateEmail
+              || request.auth.token.email.lower() == caseData.candidateEmail.lower()
+            ))
+        );
+    }
+
+    function isParentCaseNewcomer(caseId) {
+      return parentCaseExists(caseId)
+        && isCaseNewcomer(get(/databases/$(database)/documents/onboarding_cases/$(caseId)).data);
+    }
+
+    function isValidWelcomeInfo(info) {
+      let keys = [
+        'welcomerName', 'welcomerRole', 'arrivalTime', 'meetingPoint',
+        'welcomeMessage', 'mealTime', 'mealLocation', 'mealCompanions', 'mealNote'
+      ];
+      return info is map
+        && info.keys().hasAll(keys)
+        && info.keys().hasOnly(keys)
+        && isBoundedString(info.welcomerName, 0, 120)
+        && isBoundedString(info.welcomerRole, 0, 120)
+        && isBoundedString(info.arrivalTime, 0, 120)
+        && isBoundedString(info.meetingPoint, 0, 120)
+        && isBoundedString(info.welcomeMessage, 0, 600)
+        && isBoundedString(info.mealTime, 0, 120)
+        && isBoundedString(info.mealLocation, 0, 120)
+        && isBoundedString(info.mealCompanions, 0, 120)
+        && isBoundedString(info.mealNote, 0, 400);
+    }
+
     // ===============================================================
     // Domain Validators (invoked on BOTH create and update)
     // ===============================================================
@@ -260,7 +350,7 @@ service cloud.firestore {
 
     function isValidUserProgress(data, userId) {
       return hasRequiredFields(['uid', 'jobRoleId', 'checkedItems', 'updatedAt'])
-        && hasOnlyAllowedFields(['uid', 'jobRoleId', 'checkedItems', 'notes', 'updatedAt'])
+        && hasOnlyAllowedFields(['uid', 'jobRoleId', 'checkedItems', 'notes', 'quizScores', 'updatedAt'])
         && data.uid is string
         && data.uid == userId
         && isBoundedString(data.jobRoleId, 1, 64)
@@ -268,6 +358,7 @@ service cloud.firestore {
         && (data.checkedItems.size() == 0
           || (data.checkedItems[0] is string && data.checkedItems[0].size() <= 100))
         && (!('notes' in data) || isBoundedString(data.notes, 0, 1000))
+        && (!('quizScores' in data) || (data.quizScores is map && data.quizScores.size() <= 20))
         && data.updatedAt is timestamp;
     }
 
@@ -280,8 +371,10 @@ service cloud.firestore {
         ])
         && hasOnlyAllowedFields([
           'fullName', 'jobRoleId', 'jobRoleTitle', 'unit', 'contractType',
-          'startDate', 'tutorName', 'managerName', 'managerUid', 'status',
+          'startDate', 'tutorName', 'managerName', 'managerUid',
+          'candidateEmail', 'linkedUid', 'welcomeInfo', 'status',
           'notes', 'totalTasks', 'doneTasks', 'blockedTasks',
+          'newcomerTotalTasks', 'newcomerDoneTasks',
           'createdByUid', 'createdAt', 'updatedAt'
         ])
         && isBoundedString(data.fullName, 1, 100)
@@ -297,12 +390,24 @@ service cloud.firestore {
         && isBoundedString(data.tutorName, 0, 100)
         && isBoundedString(data.managerName, 0, 100)
         && isBoundedString(data.managerUid, 1, 128)
+        && (!('candidateEmail' in data)
+          || (data.candidateEmail is string
+            && (data.candidateEmail == '' || isValidEmail(data.candidateEmail))))
+        && (!('linkedUid' in data) || isBoundedString(data.linkedUid, 0, 128))
+        && (!('welcomeInfo' in data) || isValidWelcomeInfo(data.welcomeInfo))
         && data.status in ['planned', 'active', 'completed', 'archived']
         && isBoundedString(data.notes, 0, 1000)
         && data.totalTasks is int && data.totalTasks >= 0 && data.totalTasks <= 500
         && data.doneTasks is int && data.doneTasks >= 0 && data.doneTasks <= 500
         && data.blockedTasks is int && data.blockedTasks >= 0 && data.blockedTasks <= 500
         && (data.doneTasks + data.blockedTasks) <= data.totalTasks
+        && (!('newcomerTotalTasks' in data)
+          || (data.newcomerTotalTasks is int && data.newcomerTotalTasks >= 0 && data.newcomerTotalTasks <= 200))
+        && (!('newcomerDoneTasks' in data)
+          || (data.newcomerDoneTasks is int && data.newcomerDoneTasks >= 0 && data.newcomerDoneTasks <= 200))
+        && (!('newcomerTotalTasks' in data)
+          || !('newcomerDoneTasks' in data)
+          || data.newcomerDoneTasks <= data.newcomerTotalTasks)
         && isBoundedString(data.createdByUid, 1, 128)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -334,6 +439,61 @@ service cloud.firestore {
         && data.updatedAt is timestamp
         && (!('completedByUid' in data) || isBoundedString(data.completedByUid, 1, 128))
         && (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
+    function isValidNewcomerTask(data, pathCaseId) {
+      return hasRequiredFields([
+          'caseId', 'title', 'description', 'category', 'contactPerson',
+          'location', 'milestone', 'dueDate', 'completed', 'newcomerNote',
+          'assignedByName', 'sortOrder', 'updatedByUid', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'caseId', 'title', 'description', 'category', 'contactPerson',
+          'location', 'milestone', 'dueDate', 'completed', 'completedAt',
+          'newcomerNote', 'assignedByName', 'sortOrder', 'updatedByUid', 'updatedAt'
+        ])
+        && data.caseId is string
+        && data.caseId == pathCaseId
+        && isBoundedString(data.title, 1, 160)
+        && isBoundedString(data.description, 0, 600)
+        && data.category in ['document', 'rencontre', 'admin', 'terrain', 'formation']
+        && isBoundedString(data.contactPerson, 0, 100)
+        && isBoundedString(data.location, 0, 120)
+        && data.milestone in ['J-15', 'J-7', 'J-1', 'J0', 'J+7', 'J+30', 'J+60']
+        && isValidShortDate(data.dueDate)
+        && data.completed is bool
+        && (!('completedAt' in data) || data.completedAt is timestamp)
+        && isBoundedString(data.newcomerNote, 0, 600)
+        && isBoundedString(data.assignedByName, 1, 80)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && isBoundedString(data.updatedByUid, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data, pathCaseId) {
+      return hasRequiredFields([
+          'caseId', 'title', 'date', 'time', 'duration', 'location',
+          'withPerson', 'topic', 'linkedTaskTitle', 'status',
+          'createdByUid', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'caseId', 'title', 'date', 'time', 'duration', 'location',
+          'withPerson', 'topic', 'linkedTaskTitle', 'status',
+          'createdByUid', 'updatedAt'
+        ])
+        && data.caseId is string
+        && data.caseId == pathCaseId
+        && isBoundedString(data.title, 1, 140)
+        && isValidShortDate(data.date)
+        && isBoundedString(data.time, 0, 10)
+        && isBoundedString(data.duration, 0, 30)
+        && isBoundedString(data.location, 0, 120)
+        && isBoundedString(data.withPerson, 0, 120)
+        && isBoundedString(data.topic, 0, 500)
+        && isBoundedString(data.linkedTaskTitle, 0, 160)
+        && data.status in ['scheduled', 'confirmed', 'done', 'cancelled']
+        && isBoundedString(data.createdByUid, 1, 128)
+        && data.updatedAt is timestamp;
     }
 
     function isValidContact(data) {
@@ -458,7 +618,7 @@ service cloud.firestore {
 
     // 3. Collaborative onboarding cases
     match /onboarding_cases/{caseId} {
-      allow read: if isStaff();
+      allow read: if isStaff() || isCaseNewcomer(resource.data);
 
       allow create: if isCadreOrAdmin()
         && isValidOnboardingCase(request.resource.data)
@@ -475,13 +635,16 @@ service cloud.firestore {
           || (isIntervenant()
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['totalTasks', 'doneTasks', 'blockedTasks', 'updatedAt']))
+          || (isCaseNewcomer(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['newcomerDoneTasks', 'updatedAt']))
         );
 
       allow delete: if isCadreOrAdmin();
 
       // 4. Tasks subcollection scoped to its parent onboarding case
       match /tasks/{taskId} {
-        allow read: if isStaff() && parentCaseExists(caseId);
+        allow read: if (isStaff() || isParentCaseNewcomer(caseId)) && parentCaseExists(caseId);
 
         // Uses existsAfter so atomic writeBatch creation of case + tasks succeeds
         allow create: if isCadreOrAdmin()
@@ -510,6 +673,63 @@ service cloud.firestore {
               && getUserData().intervenantDepartment == resource.data.stakeholder
               && request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['status', 'note', 'updatedByUid', 'updatedAt', 'completedByUid', 'completedAt']))
+          );
+
+        allow delete: if isCadreOrAdmin() && parentCaseExists(caseId);
+      }
+
+      // 4b. Newcomer missions subcollection scoped to its parent onboarding case
+      match /newcomer_tasks/{taskId} {
+        allow read: if (isStaff() || isParentCaseNewcomer(caseId)) && parentCaseExists(caseId);
+
+        // Uses existsAfter so atomic writeBatch creation of case + newcomer_tasks succeeds
+        allow create: if isCadreOrAdmin()
+          && parentCaseExistsAfter(caseId)
+          && isValidNewcomerTask(request.resource.data, caseId)
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (!('completedAt' in request.resource.data)
+            || request.resource.data.completedAt == request.time);
+
+        allow update: if parentCaseExists(caseId)
+          && isValidNewcomerTask(request.resource.data, caseId)
+          && areImmutableFieldsUnchanged(['caseId'])
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['completedAt'])
+            || request.resource.data.completedAt == request.time)
+          && (
+            isCadreOrAdmin()
+            || (isParentCaseNewcomer(caseId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['completed', 'completedAt', 'newcomerNote', 'updatedByUid', 'updatedAt']))
+          );
+
+        allow delete: if isCadreOrAdmin() && parentCaseExists(caseId);
+      }
+
+      // 4c. Onboarding appointments subcollection scoped to its parent onboarding case
+      match /appointments/{apptId} {
+        allow read: if (isStaff() || isParentCaseNewcomer(caseId)) && parentCaseExists(caseId);
+
+        // Uses existsAfter so atomic writeBatch creation of case + appointments succeeds
+        allow create: if isCadreOrAdmin()
+          && parentCaseExistsAfter(caseId)
+          && isValidAppointment(request.resource.data, caseId)
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if parentCaseExists(caseId)
+          && isValidAppointment(request.resource.data, caseId)
+          && areImmutableFieldsUnchanged(['caseId', 'createdByUid'])
+          && request.resource.data.updatedAt == request.time
+          && (
+            isCadreOrAdmin()
+            || (isParentCaseNewcomer(caseId)
+              && resource.data.status == 'scheduled'
+              && request.resource.data.status == 'confirmed'
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'updatedAt']))
           );
 
         allow delete: if isCadreOrAdmin() && parentCaseExists(caseId);

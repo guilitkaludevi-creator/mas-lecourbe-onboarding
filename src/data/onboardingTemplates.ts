@@ -1,11 +1,203 @@
 import type {
   ContractType,
+  MasUnit,
   MilestoneKey,
+  NewcomerTask,
+  NewcomerTaskCategory,
+  OnboardingAppointment,
   OnboardingCase,
   OnboardingTask,
+  QuizResultMap,
   StakeholderKey,
   StakeholderMeta,
+  WelcomeInfo,
 } from "../types/models";
+
+export const NEWCOMER_CATEGORY_META: Record<
+  NewcomerTaskCategory,
+  { label: string; emoji: string; color: string }
+> = {
+  document: { label: "À lire", emoji: "📖", color: "#0ea5e9" },
+  rencontre: { label: "Rencontres", emoji: "👋", color: "#10b981" },
+  admin: { label: "Admin", emoji: "📝", color: "#6366f1" },
+  terrain: { label: "Terrain", emoji: "🏥", color: "#f59e0b" },
+  formation: { label: "Formation", emoji: "🎓", color: "#a855f7" },
+};
+
+export function buildDefaultWelcomeInfo(
+  managerName = "Cheffe de service MAS",
+  tutorName = "Référent·e d'équipe",
+  unit: MasUnit = "MAS Unité 1"
+): WelcomeInfo {
+  return {
+    welcomerName: managerName || "Encadrement MAS",
+    welcomerRole: "Cadre d'accueil · Centre Lecourbe",
+    arrivalTime: "08h45",
+    meetingPoint: "Hall RDC — Bureau Assistante de direction (010)",
+    welcomeMessage:
+      "Bienvenue parmi nous ! Votre parcours est prêt : prenez le temps de découvrir vos missions, vos repères et nos équipes dès le premier jour.",
+    mealTime: "12h15 – 13h00",
+    mealLocation: "Salle de pause équipe — 4e étage (403)",
+    mealCompanions: tutorName ? `${tutorName} & l'équipe ${unit}` : `L'équipe ${unit}`,
+    mealNote:
+      "CDI : commande repas avant le mercredi de la semaine N-1. Vacataires : prévoir son repas ou pause extérieure.",
+  };
+}
+
+interface NewcomerBlueprint {
+  title: string;
+  description: string;
+  category: NewcomerTaskCategory;
+  contactPerson: string;
+  location: string;
+  milestone: MilestoneKey;
+  when?: (jobRoleId: string, contractType: ContractType) => boolean;
+}
+
+const NEWCOMER_BLUEPRINTS: NewcomerBlueprint[] = [
+  {
+    title: "Lire le livret d'accueil & le règlement intérieur",
+    description: "Prendre connaissance des règles de vie, horaires, sécurité et valeurs du Centre Lecourbe (disponible dans l'onglet Documents).",
+    category: "document",
+    contactPerson: "Assistante de direction",
+    location: "Onglet Documents",
+    milestone: "J0",
+  },
+  {
+    title: "Signer le registre de présence (arrivée & départ)",
+    description: "Obligatoire chaque jour : au 1er étage pendant les transmissions, sinon au RDC.",
+    category: "admin",
+    contactPerson: "Équipe / IDE",
+    location: "1er étage / Hall RDC",
+    milestone: "J0",
+  },
+  {
+    title: "Rencontrer l'Assistante de direction (dossier & badge)",
+    description: "Vérifier votre dossier administratif, mutuelle/transport et votre badge d'accès bâtiment.",
+    category: "rencontre",
+    contactPerson: "Assistante de direction",
+    location: "RDC — Bureau 010",
+    milestone: "J0",
+    when: (_, c) => c !== "Vacataire",
+  },
+  {
+    title: "Déposer les justificatifs diplôme / RPPS",
+    description: "Présenter l'original du diplôme et transmettre votre numéro RPPS/ADELI.",
+    category: "admin",
+    contactPerson: "Assistante de direction",
+    location: "RDC — Bureau 010",
+    milestone: "J-1",
+    when: (r) => HEALTH_PRO_ROLES.has(r),
+  },
+  {
+    title: "Récupérer casier, clés et tenues de travail",
+    description: "Passer voir la gouvernante pour votre casier sous-sol (ou gris étage si vacataire) et vos tenues.",
+    category: "rencontre",
+    contactPerson: "Gouvernante (Resp. Logistique)",
+    location: "Unité 1 — Bureau 156",
+    milestone: "J0",
+  },
+  {
+    title: "Tester vos accès Windows, Outlook & NetSoins/NetVie",
+    description: "Ouvrir une première session PC portable et vérifier vos droits métier (raccourci Win + L !).",
+    category: "terrain",
+    contactPerson: "Tuteur·rice / Support DSI",
+    location: "Unité d'affectation",
+    milestone: "J0",
+    when: (_, c) => c !== "Vacataire",
+  },
+  {
+    title: "Visiter l'unité, l'infirmerie (155) et la salle de pause (403)",
+    description: "Repérer les issues de secours, les locaux linge/nursing, l'infirmerie et le plan 3D dans l'app.",
+    category: "terrain",
+    contactPerson: "Tuteur·rice / Cadre",
+    location: "RDC → 4e étage",
+    milestone: "J0",
+  },
+  {
+    title: "Aller discuter avec l'éducateur·rice & l'équipe pluridisciplinaire",
+    description: "Échanger 10 min sur les résidents suivis, leurs modes de communication et le planning d'activités.",
+    category: "rencontre",
+    contactPerson: "Éducateur·rice référent·e",
+    location: "RDC — Bureau 013 / Unité",
+    milestone: "J+7",
+  },
+  {
+    title: "Lire la charte bientraitance & la fiche Ageval / FEI",
+    description: "Savoir repérer, prévenir et déclarer un événement indésirable sur cmslecourbe.ageval.fr.",
+    category: "document",
+    contactPerson: "Référent·e Qualité / IDEC",
+    location: "Onglet Documents & Ageval",
+    milestone: "J+7",
+  },
+  {
+    title: "Réussir au moins 2 quiz découverte MAS",
+    description: "Score ≥ 75 % dans l'onglet Quiz pour valider vos repères essentiels de façon ludique.",
+    category: "formation",
+    contactPerson: "En autonomie",
+    location: "Onglet Quiz MAS",
+    milestone: "J+7",
+  },
+];
+
+export function buildNewcomerTasksForArrival(
+  jobRoleId: string,
+  contractType: ContractType,
+  startDate: string,
+  assignedByName = "Direction MAS"
+): Omit<NewcomerTask, "id" | "caseId">[] {
+  return NEWCOMER_BLUEPRINTS.filter((bp) => (bp.when ? bp.when(jobRoleId, contractType) : true)).map(
+    (bp, idx) => ({
+      title: bp.title,
+      description: bp.description,
+      category: bp.category,
+      contactPerson: bp.contactPerson,
+      location: bp.location,
+      milestone: bp.milestone,
+      dueDate: addDaysISO(startDate, MILESTONE_OFFSETS[bp.milestone]),
+      completed: false,
+      newcomerNote: "",
+      assignedByName,
+      sortOrder: idx + 1,
+      updatedByUid: "system",
+    })
+  );
+}
+
+export function buildDefaultAppointments(
+  startDate: string,
+  managerName = "Cheffe de service MAS",
+  tutorName = "Tuteur·rice"
+): Omit<OnboardingAppointment, "id" | "caseId">[] {
+  return [
+    {
+      title: "Accueil Jour J & visite des locaux",
+      date: startDate,
+      time: "08:45",
+      duration: "45 min",
+      location: "Hall RDC → Unité & 4e étage",
+      withPerson: managerName || "Cadre d'accueil",
+      topic: "Remise badge/repères, tour complet RDC → 4e et présentation de l'équipe.",
+      linkedTaskTitle: "Visiter l'unité, l'infirmerie (155) et la salle de pause (403)",
+      status: "scheduled",
+      createdByUid: "system",
+    },
+    {
+      title: "Point retour d'intégration (J+7)",
+      date: addDaysISO(startDate, 7),
+      time: "14:30",
+      duration: "30 min",
+      location: "Bureau 255 (U2) ou 014 (RDC)",
+      withPerson: `${managerName || "Cadre"} & ${tutorName || "Tuteur·rice"}`,
+      topic: "Retour sur vos premières tâches, accès logiciels, repas et questions ouvertes.",
+      linkedTaskTitle: "Tester vos accès Windows, Outlook & NetSoins/NetVie",
+      status: "scheduled",
+      createdByUid: "system",
+    },
+  ];
+}
+
+export const EMPTY_QUIZ_SCORES: QuizResultMap = {};
 
 export const STAKEHOLDERS: StakeholderMeta[] = [
   {
@@ -399,7 +591,12 @@ export function buildTasksForArrival(
 }
 
 // Fictional demo arrivals displayed before sign-in (or seeded optionally by admin).
-export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<string, OnboardingTask[]> } {
+export function buildDemoData(): {
+  cases: OnboardingCase[];
+  tasksByCase: Record<string, OnboardingTask[]>;
+  newcomerTasksByCase: Record<string, NewcomerTask[]>;
+  appointmentsByCase: Record<string, OnboardingAppointment[]>;
+} {
   const demoSpecs: Array<{
     id: string;
     fullName: string;
@@ -414,6 +611,8 @@ export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<
     doneCount: number;
     inProgressCount: number;
     blockedIndex?: number;
+    newcomerDoneCount: number;
+    mealCompanions: string;
   }> = [
     {
       id: "demo-case-1",
@@ -429,6 +628,8 @@ export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<
       doneCount: 11,
       inProgressCount: 4,
       blockedIndex: 7,
+      newcomerDoneCount: 3,
+      mealCompanions: "IDEC MAS & l'équipe soignante U1",
     },
     {
       id: "demo-case-2",
@@ -443,6 +644,8 @@ export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<
       notes: "Remplacement congé longue durée — taille tenue M.",
       doneCount: 6,
       inProgressCount: 3,
+      newcomerDoneCount: 1,
+      mealCompanions: "AS Référent U2 & équipe U2",
     },
     {
       id: "demo-case-3",
@@ -457,11 +660,15 @@ export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<
       notes: "Priorité installation fauteuils U1/U3 et suivi matériel.",
       doneCount: 4,
       inProgressCount: 2,
+      newcomerDoneCount: 0,
+      mealCompanions: "Équipe Rééducation (ergo, psychomot, kiné)",
     },
   ];
 
   const cases: OnboardingCase[] = [];
   const tasksByCase: Record<string, OnboardingTask[]> = {};
+  const newcomerTasksByCase: Record<string, NewcomerTask[]> = {};
+  const appointmentsByCase: Record<string, OnboardingAppointment[]> = {};
 
   for (const spec of demoSpecs) {
     const rawTasks = buildTasksForArrival(spec.jobRoleId, spec.contractType, spec.startDate);
@@ -485,8 +692,33 @@ export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<
       };
     });
 
+    const rawNewcomerTasks = buildNewcomerTasksForArrival(
+      spec.jobRoleId,
+      spec.contractType,
+      spec.startDate,
+      spec.managerName
+    );
+    const mappedNewcomerTasks: NewcomerTask[] = rawNewcomerTasks.map((nt, idx) => ({
+      ...nt,
+      id: `${spec.id}-nt-${idx + 1}`,
+      caseId: spec.id,
+      completed: idx < spec.newcomerDoneCount,
+    }));
+
+    const rawAppts = buildDefaultAppointments(spec.startDate, spec.managerName, spec.tutorName);
+    const mappedAppts: OnboardingAppointment[] = rawAppts.map((a, idx) => ({
+      ...a,
+      id: `${spec.id}-appt-${idx + 1}`,
+      caseId: spec.id,
+      status: idx === 0 && spec.newcomerDoneCount >= 2 ? "confirmed" : "scheduled",
+    }));
+
+    const welcomeInfo = buildDefaultWelcomeInfo(spec.managerName, spec.tutorName, spec.unit);
+    welcomeInfo.mealCompanions = spec.mealCompanions;
+
     const doneTasks = mappedTasks.filter((t) => t.status === "done").length;
     const blockedTasks = mappedTasks.filter((t) => t.status === "blocked").length;
+    const newcomerDoneTasks = mappedNewcomerTasks.filter((t) => t.completed).length;
 
     cases.push({
       id: spec.id,
@@ -499,16 +731,23 @@ export function buildDemoData(): { cases: OnboardingCase[]; tasksByCase: Record<
       tutorName: spec.tutorName,
       managerName: spec.managerName,
       managerUid: "demo",
+      candidateEmail: "",
+      linkedUid: "",
+      welcomeInfo,
       status: "active",
       notes: spec.notes,
       totalTasks: mappedTasks.length,
       doneTasks,
       blockedTasks,
+      newcomerTotalTasks: mappedNewcomerTasks.length,
+      newcomerDoneTasks,
       createdByUid: "demo",
     });
 
     tasksByCase[spec.id] = mappedTasks;
+    newcomerTasksByCase[spec.id] = mappedNewcomerTasks;
+    appointmentsByCase[spec.id] = mappedAppts;
   }
 
-  return { cases, tasksByCase };
+  return { cases, tasksByCase, newcomerTasksByCase, appointmentsByCase };
 }

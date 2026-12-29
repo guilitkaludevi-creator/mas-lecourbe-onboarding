@@ -8,6 +8,7 @@ import {
   Moon,
   Pill,
   Search,
+  Sparkles,
   Sun,
   User,
 } from "lucide-react";
@@ -26,6 +27,7 @@ interface AppShellProps {
 
 const SIDEBAR_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
   { id: "accueil", label: "Accueil", icon: Home },
+  { id: "parcours", label: "Mon parcours", icon: Sparkles },
   { id: "metiers", label: "Fiches métiers", icon: Briefcase },
   { id: "outils", label: "Outils & Plan 3D", icon: Compass },
   { id: "bdpm", label: "Médicaments (BDPM)", icon: Pill },
@@ -34,12 +36,20 @@ const SIDEBAR_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
   { id: "compte", label: "Mon compte", icon: User },
 ];
 
-const DOCK_ITEMS: Array<{ id: NavTab; short: string; icon: typeof Home }> = [
+const STAFF_DOCK_ITEMS: Array<{ id: NavTab; short: string; icon: typeof Home }> = [
   { id: "accueil", short: "Accueil", icon: Home },
+  { id: "parcours", short: "Parcours", icon: Sparkles },
+  { id: "metiers", short: "Métiers", icon: Briefcase },
+  { id: "outils", short: "Outils", icon: Compass },
+  { id: "suivi", short: "Suivi", icon: ClipboardCheck },
+];
+
+const NEWCOMER_DOCK_ITEMS: Array<{ id: NavTab; short: string; icon: typeof Home }> = [
+  { id: "accueil", short: "Accueil", icon: Home },
+  { id: "parcours", short: "Parcours", icon: Sparkles },
   { id: "metiers", short: "Métiers", icon: Briefcase },
   { id: "outils", short: "Outils", icon: Compass },
   { id: "documents", short: "Docs", icon: FileText },
-  { id: "suivi", short: "Suivi", icon: ClipboardCheck },
 ];
 
 export function AppShell({
@@ -176,7 +186,7 @@ export function AppShell({
         </div>
 
         <nav className="bottom-dock" aria-label="Navigation mobile">
-          {DOCK_ITEMS.map((item) => {
+          {(userProfile?.accessRole === "nouvel_arrivant" ? NEWCOMER_DOCK_ITEMS : STAFF_DOCK_ITEMS).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (

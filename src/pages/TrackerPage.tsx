@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronRight, Lock, Plus, Users } from "lucide-react";
-import { ProgressRing } from "../components/ProgressRing";
+import { AlertCircle, CheckCircle2, ChevronRight, Eye, Lock, Plus, Users } from "lucide-react";
+import { DualProgressRings } from "../components/DualProgressRings";
 import { InfoTip } from "../components/InfoTip";
 import { STAKEHOLDERS, STAKEHOLDER_MAP } from "../data/onboardingTemplates";
 import type { OnboardingCase, OnboardingTask, StakeholderKey, TaskStatus } from "../types/models";
@@ -13,6 +13,7 @@ interface TrackerPageProps {
   canUpdateTask: (task: OnboardingTask) => boolean;
   onOpenNewCase: () => void;
   onOpenCase: (caseId: string) => void;
+  onOpenNewcomerView: (caseId: string) => void;
   onQuickUpdateTaskStatus: (caseId: string, taskId: string, status: TaskStatus) => Promise<void>;
   onGoToAccount: () => void;
 }
@@ -32,6 +33,7 @@ export function TrackerPage({
   canUpdateTask,
   onOpenNewCase,
   onOpenCase,
+  onOpenNewcomerView,
   onQuickUpdateTaskStatus,
   onGoToAccount,
 }: TrackerPageProps) {
@@ -160,21 +162,26 @@ export function TrackerPage({
             </div>
           ) : (
             activeCases.map((c) => {
-              const pct = c.totalTasks ? Math.round((c.doneTasks / c.totalTasks) * 100) : 0;
+              const teamPct = c.totalTasks ? Math.round((c.doneTasks / c.totalTasks) * 100) : 0;
+              const nTotal = c.newcomerTotalTasks ?? 0;
+              const nDone = c.newcomerDoneTasks ?? 0;
+              const nPct = nTotal ? Math.round((nDone / nTotal) * 100) : 0;
               return (
-                <button
+                <div
                   key={c.id}
-                  type="button"
                   className="glass-panel case-card pressable"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onOpenCase(c.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onOpenCase(c.id);
+                    }
+                  }}
                 >
                   <div className="row" style={{ gap: 14, width: "100%" }}>
-                    <ProgressRing
-                      value={pct}
-                      size={64}
-                      strokeWidth={6}
-                      color={c.blockedTasks > 0 ? "#d97706" : pct === 100 ? "#10b981" : "#0a84ff"}
-                    />
+                    <DualProgressRings outerPct={nPct} innerPct={teamPct} size={74} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="row-wrap">
                         <strong style={{ fontSize: 16 }}>{c.fullName}</strong>
@@ -183,24 +190,53 @@ export function TrackerPage({
                       <span className="muted small" style={{ display: "block", marginTop: 2 }}>
                         {c.unit} · J0 : {new Date(`${c.startDate}T12:00:00`).toLocaleDateString("fr-FR")}
                       </span>
+                      <div className="stack-sm mt-2" style={{ gap: 5 }}>
+                        <div className="row-between" style={{ fontSize: 11.5 }}>
+                          <span className="muted">Équipes ({c.doneTasks}/{c.totalTasks})</span>
+                          <strong style={{ color: "#6366f1" }}>{teamPct}%</strong>
+                        </div>
+                        <div className="progress-track" style={{ height: 5 }}>
+                          <div className="progress-fill" style={{ width: `${teamPct}%`, background: "linear-gradient(90deg,#6366f1,#38bdf8)" }} />
+                        </div>
+                        <div className="row-between" style={{ fontSize: 11.5 }}>
+                          <span className="muted">Accueilli ({nDone}/{nTotal})</span>
+                          <strong style={{ color: "#10b981" }}>{nPct}%</strong>
+                        </div>
+                        <div className="progress-track" style={{ height: 5 }}>
+                          <div className="progress-fill" style={{ width: `${nPct}%`, background: "linear-gradient(90deg,#0a84ff,#10b981)" }} />
+                        </div>
+                      </div>
                     </div>
-                    <ChevronRight size={18} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
                   </div>
 
-                  <div className="row-between" style={{ width: "100%" }}>
+                  <div className="row-between" style={{ width: "100%", paddingTop: 4 }}>
                     <div className="row-wrap">
-                      <span className="badge badge-soft">
-                        <CheckCircle2 size={12} style={{ color: "#10b981" }} /> {c.doneTasks}/{c.totalTasks}
-                      </span>
-                      {c.blockedTasks > 0 && (
+                      {c.blockedTasks > 0 ? (
                         <span className="badge" style={{ background: "rgba(220,38,38,0.14)", color: "#dc2626" }}>
                           <AlertCircle size={12} /> {c.blockedTasks} bloquée{c.blockedTasks > 1 ? "s" : ""}
                         </span>
+                      ) : (
+                        <span className="badge badge-soft">
+                          <CheckCircle2 size={12} style={{ color: "#10b981" }} /> Fluide
+                        </span>
                       )}
                     </div>
-                    <span className="small" style={{ color: "var(--accent)", fontWeight: 600 }}>Ouvrir</span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-glass btn-sm"
+                        style={{ padding: "5px 10px", fontSize: 12 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenNewcomerView(c.id);
+                        }}
+                      >
+                        <Eye size={13} /> Vue accueilli
+                      </button>
+                      <ChevronRight size={17} style={{ color: "var(--text-tertiary)" }} />
+                    </div>
                   </div>
-                </button>
+                </div>
               );
             })
           )}

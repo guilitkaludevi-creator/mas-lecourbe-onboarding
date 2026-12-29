@@ -2,7 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Sparkles } from "lucide-react";
 import { GlassSheet } from "./GlassSheet";
 import { JOB_ROLES } from "../data/roles";
-import { STAKEHOLDER_MAP, buildTasksForArrival } from "../data/onboardingTemplates";
+import {
+  STAKEHOLDER_MAP,
+  buildDefaultWelcomeInfo,
+  buildTasksForArrival,
+} from "../data/onboardingTemplates";
 import type { ContractType, MasUnit, StakeholderKey } from "../types/models";
 import type { CreateCaseInput } from "../services/firestoreService";
 
@@ -38,12 +42,19 @@ export function NewArrivalSheet({
   onSubmit,
 }: NewArrivalSheetProps) {
   const [fullName, setFullName] = useState("");
+  const [candidateEmail, setCandidateEmail] = useState("");
   const [jobRoleId, setJobRoleId] = useState(defaultRoleId || "as-aes-amp");
   const [unit, setUnit] = useState<MasUnit>("MAS Unité 1");
   const [contractType, setContractType] = useState<ContractType>("CDI");
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [tutorName, setTutorName] = useState("");
   const [managerName, setManagerName] = useState("");
+  const [arrivalTime, setArrivalTime] = useState("08h45");
+  const [meetingPoint, setMeetingPoint] = useState("Hall RDC — Bureau Assistante de direction (010)");
+  const [mealTime, setMealTime] = useState("12h15 – 13h00");
+  const [mealLocation, setMealLocation] = useState("Salle de pause équipe — 4e étage (403)");
+  const [mealCompanions, setMealCompanions] = useState("");
+  const [welcomeMessage, setWelcomeMessage] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -64,10 +75,16 @@ export function NewArrivalSheet({
     e.preventDefault();
     if (!fullName.trim()) return;
     const role = JOB_ROLES.find((r) => r.id === jobRoleId);
+    const baseWelcome = buildDefaultWelcomeInfo(
+      managerName.trim() || "Encadrement MAS",
+      tutorName.trim() || "Référent·e d'équipe",
+      unit
+    );
     setSubmitting(true);
     try {
       await onSubmit({
         fullName: fullName.trim(),
+        candidateEmail: candidateEmail.trim().toLowerCase(),
         jobRoleId,
         jobRoleTitle: role?.title || jobRoleId,
         unit,
@@ -75,10 +92,22 @@ export function NewArrivalSheet({
         startDate,
         tutorName: tutorName.trim(),
         managerName: managerName.trim(),
+        welcomeInfo: {
+          ...baseWelcome,
+          arrivalTime: arrivalTime.trim() || baseWelcome.arrivalTime,
+          meetingPoint: meetingPoint.trim() || baseWelcome.meetingPoint,
+          mealTime: mealTime.trim() || baseWelcome.mealTime,
+          mealLocation: mealLocation.trim() || baseWelcome.mealLocation,
+          mealCompanions: mealCompanions.trim() || baseWelcome.mealCompanions,
+          welcomeMessage: welcomeMessage.trim() || baseWelcome.welcomeMessage,
+        },
         notes: notes.trim(),
       });
       setFullName("");
+      setCandidateEmail("");
       setTutorName("");
+      setMealCompanions("");
+      setWelcomeMessage("");
       setNotes("");
       onClose();
     } finally {
@@ -91,19 +120,34 @@ export function NewArrivalSheet({
       open={open}
       onClose={onClose}
       title="Nouvelle arrivée à suivre"
-      eyebrow="Suivi Cadre & Intervenants"
+      eyebrow="Suivi Cadre & Espace Accueilli"
     >
       <form className="stack" onSubmit={handleSubmit}>
-        <div className="field">
-          <label htmlFor="arr-name">Nom et prénom (ou initiale pour confidentialité)</label>
-          <input
-            id="arr-name"
-            className="input"
-            placeholder="Ex : Camille M."
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            required
-          />
+        <div className="form-grid cols-2">
+          <div className="field">
+            <label htmlFor="arr-name">Nom et prénom (ou initiale)</label>
+            <input
+              id="arr-name"
+              className="input"
+              placeholder="Ex : Camille M."
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="arr-email">Email de l'accueilli (accès Mon Parcours)</label>
+            <input
+              id="arr-email"
+              type="email"
+              className="input"
+              autoCapitalize="none"
+              placeholder="camille.m@fondation-sjd.fr"
+              value={candidateEmail}
+              onChange={(e) => setCandidateEmail(e.target.value)}
+            />
+          </div>
         </div>
 
         <div className="form-grid cols-2">
@@ -142,7 +186,7 @@ export function NewArrivalSheet({
 
         <div className="form-grid cols-2">
           <div className="field">
-            <label htmlFor="arr-unit">Unité / Service d'affectation</label>
+            <label htmlFor="arr-unit">Unité / Service</label>
             <select
               id="arr-unit"
               className="select"
@@ -172,6 +216,17 @@ export function NewArrivalSheet({
 
         <div className="form-grid cols-2">
           <div className="field">
+            <label htmlFor="arr-mgr">Qui l'accueille (cadre)</label>
+            <input
+              id="arr-mgr"
+              className="input"
+              placeholder="Ex : Cheffe de service MAS"
+              value={managerName}
+              onChange={(e) => setManagerName(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
             <label htmlFor="arr-tutor">Tuteur·rice / Référent·e</label>
             <input
               id="arr-tutor"
@@ -181,36 +236,69 @@ export function NewArrivalSheet({
               onChange={(e) => setTutorName(e.target.value)}
             />
           </div>
+        </div>
 
+        {/* Welcome & Meal Info */}
+        <div className="glass-panel stack-sm" style={{ padding: 14 }}>
+          <strong style={{ fontSize: 14 }}>Accueil Jour J &amp; Repas (visible par l'accueilli)</strong>
+          <div className="form-grid cols-2">
+            <div className="field">
+              <label htmlFor="arr-time">Heure d'arrivée</label>
+              <input id="arr-time" className="input" value={arrivalTime} onChange={(e) => setArrivalTime(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="arr-point">Point de RDV</label>
+              <input id="arr-point" className="input" value={meetingPoint} onChange={(e) => setMeetingPoint(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="arr-meal-time">Horaire repas</label>
+              <input id="arr-meal-time" className="input" value={mealTime} onChange={(e) => setMealTime(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="arr-meal-loc">Lieu repas</label>
+              <input id="arr-meal-loc" className="input" value={mealLocation} onChange={(e) => setMealLocation(e.target.value)} />
+            </div>
+          </div>
           <div className="field">
-            <label htmlFor="arr-mgr">Cadre recruteur</label>
+            <label htmlFor="arr-meal-with">Avec qui il/elle mange</label>
             <input
-              id="arr-mgr"
+              id="arr-meal-with"
               className="input"
-              placeholder="Ex : Cheffe de service MAS"
-              value={managerName}
-              onChange={(e) => setManagerName(e.target.value)}
+              placeholder="Ex : Tuteur·rice & équipe U1"
+              value={mealCompanions}
+              onChange={(e) => setMealCompanions(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="arr-msg">Mot de bienvenue personnalisé</label>
+            <textarea
+              id="arr-msg"
+              className="textarea"
+              style={{ minHeight: 58 }}
+              placeholder="Ex : Bienvenue dans l'équipe ! Nous avons hâte de vous accueillir."
+              value={welcomeMessage}
+              onChange={(e) => setWelcomeMessage(e.target.value)}
             />
           </div>
         </div>
 
         <div className="field">
-          <label htmlFor="arr-notes">Précisions utiles (taille tenue, doublure, horaires…)</label>
+          <label htmlFor="arr-notes">Notes internes (cadre uniquement)</label>
           <textarea
             id="arr-notes"
             className="textarea"
-            placeholder="Ex : Taille tunique M, doublure J1–J3 en horaire 7h–18h."
+            style={{ minHeight: 58 }}
+            placeholder="Ex : Taille tunique M, doublure J1–J3."
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
         </div>
 
-        {/* Live preview of auto-generated tasks */}
         <div className="glass-panel" style={{ padding: 14 }}>
           <div className="row" style={{ gap: 8, marginBottom: 8 }}>
             <Sparkles size={16} style={{ color: "var(--accent)" }} />
-            <strong style={{ fontSize: 14 }}>
-              {previewTasks.length} tâches générées automatiquement (J-15 → J+60)
+            <strong style={{ fontSize: 13.5 }}>
+              {previewTasks.length} tâches équipes + missions accueilli + 2 RDV générés
             </strong>
           </div>
           <div className="row-wrap">
@@ -238,7 +326,7 @@ export function NewArrivalSheet({
             Annuler
           </button>
           <button type="submit" className="btn btn-primary" disabled={submitting || !fullName.trim()}>
-            {submitting ? "Création…" : "Créer le dossier de suivi"}
+            {submitting ? "Création…" : "Créer le dossier"}
           </button>
         </div>
       </form>
