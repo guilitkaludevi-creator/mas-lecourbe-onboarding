@@ -161,6 +161,58 @@ rules_version = '2';
 //   - dataUrl: string (required, 1..980000 chars; allowed safe base64 MIME prefixes only)
 //   - updatedAt: timestamp (required, == request.time on write)
 //
+// ===============================================================
+// NetVie Live-Training Collections (INTENTIONALLY UNAUTHENTICATED)
+// ===============================================================
+// These 3 collections support zero-login ("sans connexion") live classroom
+// workshops (quiz, leaderboard podium, and end-of-training evaluation).
+// They contain NO PII (nicknames/avatars/role codes only; no emails, phones,
+// UIDs, or full names). All writes are strictly validated on exact schema,
+// types, enums, string/map bounds, numeric ranges, and server timestamps.
+// Deletion is restricted to cadres and admins.
+//
+// Collection: netvie_quiz_sessions/{sessionId}  (non-PII, intentionally public read/write on 'active')
+// Document ID: 'active' (only writable doc ID)
+// Fields:
+//   - sessionCode: string (required, 1..40 chars)
+//   - title: string (required, 1..100 chars)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Collection: netvie_quiz_scores/{docId}  (non-PII, intentionally public read/write)
+// Document ID: `${sessionCode}_${clientId}`
+// Fields:
+//   - clientId: string (required, immutable, 1..64 chars)
+//   - sessionCode: string (required, immutable, 1..40 chars)
+//   - nickname: string (required, 1..30 chars)
+//   - avatar: string (required, 1..12 chars)
+//   - role: string enum ['', 'AS', 'IDE', 'EDUC', 'ENC'] (required)
+//   - answers: map (required, size <= 8)
+//   - answeredCount: int (required, 0..8)
+//   - score: int (required, 0..8, score <= answeredCount)
+//   - totalQuestions: int (required, == 8)
+//   - completed: bool (required)
+//   - elapsedMs: int (required, 0..14400000)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
+// Collection: netvie_evaluations/{docId}  (non-PII, intentionally public read/write)
+// Document ID: `${sessionCode}_${clientId}`
+// Fields:
+//   - clientId: string (required, immutable, 1..64 chars)
+//   - sessionCode: string (required, immutable, 1..40 chars)
+//   - nickname: string (required, 0..30 chars)
+//   - role: string enum ['', 'AS', 'IDE', 'EDUC', 'ENC'] (required)
+//   - unit: string (required, 0..30 chars)
+//   - stars: int (required, 1..5)
+//   - clarte: int (required, 0..5)
+//   - utilite: int (required, 0..5)
+//   - confiance: int (required, 0..5)
+//   - rythme: int (required, 0..5)
+//   - accessStatus: string enum ['', 'ok', 'help'] (required)
+//   - liked: string (required, 0..600 chars)
+//   - needs: string (required, 0..600 chars)
+//   - quizScore: int (required, 0..8)
+//   - updatedAt: timestamp (required, == request.time on write)
+//
 // Queries Aligned:
 //   - users: orderBy('displayName', 'asc') -> admin read
 //   - onboarding_cases: orderBy('startDate', 'asc') -> staff read
@@ -629,6 +681,66 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNetvieQuizSession(data) {
+      let fields = ['sessionCode', 'title', 'updatedAt'];
+      return hasRequiredFields(fields)
+        && hasOnlyAllowedFields(fields)
+        && isBoundedString(data.sessionCode, 1, 40)
+        && isBoundedString(data.title, 1, 100)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNetvieQuizScore(data) {
+      let fields = [
+        'clientId', 'sessionCode', 'nickname', 'avatar', 'role',
+        'answers', 'answeredCount', 'score', 'totalQuestions',
+        'completed', 'elapsedMs', 'updatedAt'
+      ];
+      return hasRequiredFields(fields)
+        && hasOnlyAllowedFields(fields)
+        && isBoundedString(data.clientId, 1, 64)
+        && isBoundedString(data.sessionCode, 1, 40)
+        && isBoundedString(data.nickname, 1, 30)
+        && isBoundedString(data.avatar, 1, 12)
+        && data.role is string
+        && data.role in ['', 'AS', 'IDE', 'EDUC', 'ENC']
+        && data.answers is map
+        && data.answers.size() <= 8
+        && data.answeredCount is int && data.answeredCount >= 0 && data.answeredCount <= 8
+        && data.score is int && data.score >= 0 && data.score <= 8 && data.score <= data.answeredCount
+        && data.totalQuestions is int && data.totalQuestions == 8
+        && data.completed is bool
+        && data.elapsedMs is int && data.elapsedMs >= 0 && data.elapsedMs <= 14400000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNetvieEvaluation(data) {
+      let fields = [
+        'clientId', 'sessionCode', 'nickname', 'role', 'unit',
+        'stars', 'clarte', 'utilite', 'confiance', 'rythme',
+        'accessStatus', 'liked', 'needs', 'quizScore', 'updatedAt'
+      ];
+      return hasRequiredFields(fields)
+        && hasOnlyAllowedFields(fields)
+        && isBoundedString(data.clientId, 1, 64)
+        && isBoundedString(data.sessionCode, 1, 40)
+        && isBoundedString(data.nickname, 0, 30)
+        && data.role is string
+        && data.role in ['', 'AS', 'IDE', 'EDUC', 'ENC']
+        && isBoundedString(data.unit, 0, 30)
+        && data.stars is int && data.stars >= 1 && data.stars <= 5
+        && data.clarte is int && data.clarte >= 0 && data.clarte <= 5
+        && data.utilite is int && data.utilite >= 0 && data.utilite <= 5
+        && data.confiance is int && data.confiance >= 0 && data.confiance <= 5
+        && data.rythme is int && data.rythme >= 0 && data.rythme <= 5
+        && data.accessStatus is string
+        && data.accessStatus in ['', 'ok', 'help']
+        && isBoundedString(data.liked, 0, 600)
+        && isBoundedString(data.needs, 0, 600)
+        && data.quizScore is int && data.quizScore >= 0 && data.quizScore <= 8
+        && data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -876,6 +988,51 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/mas_documents/$(docId))
         && isValidMasDocumentFile(request.resource.data, docId)
         && areImmutableFieldsUnchanged(['docId'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isCadreOrAdmin();
+    }
+
+    // 8. NetVie live-training active quiz session
+    // Intentionally unauthenticated for zero-login anonymous classroom participation
+    // (no PII; only active session code/title). Strictly validated on schema and bounds.
+    match /netvie_quiz_sessions/{sessionId} {
+      allow read: if true;
+
+      allow create, update: if sessionId == 'active'
+        && isValidNetvieQuizSession(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isCadreOrAdmin();
+    }
+
+    // 9. NetVie live-training quiz scores / podium leaderboard
+    // Intentionally unauthenticated for zero-login anonymous classroom participation
+    // (no PII; nicknames, emoji avatar, and role code only). Strictly validated on schema and bounds.
+    match /netvie_quiz_scores/{docId} {
+      allow read: if true;
+
+      allow create: if isValidNetvieQuizScore(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidNetvieQuizScore(request.resource.data)
+        && areImmutableFieldsUnchanged(['clientId', 'sessionCode'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isCadreOrAdmin();
+    }
+
+    // 10. NetVie live-training end-of-session evaluations
+    // Intentionally unauthenticated for zero-login anonymous classroom participation
+    // (no PII; optional nickname, role/unit codes, ratings, and short feedback). Strictly validated on schema and bounds.
+    match /netvie_evaluations/{docId} {
+      allow read: if true;
+
+      allow create: if isValidNetvieEvaluation(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidNetvieEvaluation(request.resource.data)
+        && areImmutableFieldsUnchanged(['clientId', 'sessionCode'])
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if isCadreOrAdmin();
